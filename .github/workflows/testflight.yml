@@ -31,7 +31,19 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
-          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          # Windows satır sonlarını ve boşlukları temizle; başlık yoksa ekle.
+          body=$(printf '%s' "$ASC_KEY_P8" | tr -d '\r' | sed '/-----/d' | tr -d ' \n\t')
+          if [ -z "$body" ]; then echo "::error::ASC_KEY_P8 boş görünüyor"; exit 1; fi
+          {
+            echo "-----BEGIN PRIVATE KEY-----"
+            printf '%s' "$body" | fold -w 64
+            echo
+            echo "-----END PRIVATE KEY-----"
+          } > "$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          if ! printf '%s' "$body" | base64 -D >/dev/null 2>&1; then
+            echo "::error::ASC_KEY_P8 geçerli bir .p8 anahtarı değil. Dosyanın tamamını Not Defteri ile açıp yeniden yapıştır."; exit 1
+          fi
+          echo "Anahtar uzunluğu: ${#body} karakter (genelde 200 civarı)"
           echo "ASC_KEY_PATH=$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8" >> "$GITHUB_ENV"
 
       - name: Paket kimliğini ve sürüm numarasını uygula
