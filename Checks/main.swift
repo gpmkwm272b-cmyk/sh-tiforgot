@@ -50,6 +50,7 @@ precondition(old.eventTime == old.start && old.alertTime == old.start)
 
 let invite = Invitation("Yarın 14.00 iptal, 16.00’da görüşelim https://example.com/doc https://example.com/meet")
 let calendar = TurkeyCalendar.cal
+print("davet saatleri:", invite.dates.map { TurkeyCalendar.formatted($0) }, "gün:", invite.day.map { TurkeyCalendar.formatted($0) } ?? "-", "seçenekler:", invite.dayChoices.map { TurkeyCalendar.formatted($0, includeTime: false) })
 precondition(invite.dates.map { calendar.component(.hour, from: $0) } == [14, 16])
 precondition(invite.dates.allSatisfy { calendar.isDateInTomorrow($0) })
 precondition(invite.links.count == 2)
