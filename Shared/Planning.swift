@@ -61,8 +61,9 @@ struct Invitation {
         var anchors: [(NSRange, Date)] = []
         let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue)
         let detected = detector?.matches(in: words, range: range) ?? []
-        let dayPattern = #"\b(bugün|yarın|\d{1,2}[./-]\d{1,2}[./-]\d{4})\b"#
-        let clockPattern = #"(?<![\d./:])([01]?\d|2[0-3])[:.]([0-5]\d)(?![./:]\d|\d)"#
+        // ICU reads "[:" as the start of a property class, so keep ":" out of first place in sets.
+        let dayPattern = #"\b(bugün|yarın|\d{1,2}[./\-]\d{1,2}[./\-]\d{4})\b"#
+        let clockPattern = #"(?<![\d./:])([01]?\d|2[0-3])[.:]([0-5]\d)(?![./:]\d|\d)"#
         guard let days = try? NSRegularExpression(pattern: dayPattern),
               let clocks = try? NSRegularExpression(pattern: clockPattern) else { return }
         for match in days.matches(in: words, range: range) {
