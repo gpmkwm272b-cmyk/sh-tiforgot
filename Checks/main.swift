@@ -1,4 +1,5 @@
 import Foundation
+setvbuf(stdout, nil, _IONBF, 0)
 
 // Build with Shared/Planning.swift so these checks exercise the production planner.
 let now = Date(timeIntervalSince1970: 1_900_000_000)
