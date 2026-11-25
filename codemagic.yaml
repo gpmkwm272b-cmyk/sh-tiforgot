@@ -1,0 +1,57 @@
+workflows:
+  iphone-check:
+    name: iPhone derleme kontrolü
+    environment:
+      xcode: latest
+    scripts:
+      - name: Planlama kontrolleri
+        script: |
+          set -eu
+          xcrun swiftc Shared/Planning.swift Shared/TurkeyCalendar.swift Checks/main.swift -o "$TMPDIR/planning-checks"
+          "$TMPDIR/planning-checks"
+      - name: Ana uygulama ve iki uzantıyı derle
+        script: |
+          xcodebuild -project sh.tiforgot.xcodeproj -scheme sh.tiforgot -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+
+  personal-testflight:
+    name: Kişisel TestFlight
+    integrations:
+      app_store_connect: shtiforgot
+    environment:
+      xcode: latest
+      groups:
+        - shtiforgot_config
+      ios_signing:
+        provisioning_profiles:
+          - shtiforgot_app
+          - shtiforgot_widgets
+          - shtiforgot_share
+        certificates:
+          - shtiforgot_distribution
+    scripts:
+      - name: Apple kimliğini ve sürüm numarasını uygula
+        script: |
+          set -eu
+          python3 - <<'PY'
+          import os, pathlib, plistlib, re
+          identifier = os.environ["APP_BASE_ID"]
+          if not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", identifier) or identifier == "com.example.shtiforgot":
+              raise ValueError("Apple hesabındaki uygulama kimliğini APP_BASE_ID olarak gir.")
+          project = pathlib.Path("sh.tiforgot.xcodeproj/project.pbxproj")
+          project.write_text(project.read_text().replace("com.example.shtiforgot", identifier))
+          for name in ("App", "Widgets", "Share"):
+              path = pathlib.Path(name, "Info.plist")
+              info = plistlib.loads(path.read_bytes())
+              info["CFBundleVersion"] = os.environ["PROJECT_BUILD_NUMBER"]
+              path.write_bytes(plistlib.dumps(info))
+          PY
+      - name: Üç hedefi yalnızca dahili test için imzala
+        script: |
+          xcode-project use-profiles --custom-export-options='{"testFlightInternalTestingOnly":true}'
+      - name: iPhone sürümünü oluştur
+        script: xcode-project build-ipa --project sh.tiforgot.xcodeproj --scheme sh.tiforgot
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration

@@ -1,0 +1,117 @@
+import Foundation
+import UserNotifications
+
+enum AlertAction {
+    static let done = "complete"
+    static let snooze = "snooze10"
+    static let join = "join"
+    static let task = "task.actions"
+    static let meeting = "meeting.actions"
+
+    static func register() {
+        let complete = UNNotificationAction(identifier: done, title: "Yapıldı", options: [])
+        let later = UNNotificationAction(identifier: snooze, title: "10 dk sonra", options: [])
+        let open = UNNotificationAction(identifier: join, title: "Katıl", options: [.foreground])
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: task, actions: [later, complete], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: meeting, actions: [open, later, complete], intentIdentifiers: [], options: [])
+        ])
+    }
+}
+
+extension AlertPlan.Event {
+    func request() -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = item.title
+        content.body = item.meeting == true ? "Toplantı · " + TurkeyCalendar.formatted(item.eventTime) : item.horizon.title
+        content.categoryIdentifier = item.link == nil ? AlertAction.task : AlertAction.meeting
+        content.sound = .default
+        content.userInfo = ["task": item.id.uuidString]
+        let delay = repeating ? Double(item.minutes * 60) : max(1, date.timeIntervalSinceNow)
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: repeating)
+        return UNNotificationRequest(identifier: key, content: content, trigger: trigger)
+    }
+}
+
+struct DayNotice {
+    let day: Date
+    let fire: Date
+    let titles: [String]
+    let hasPublicDay: Bool
+    var key: String { "day|\(Int(day.timeIntervalSince1970))|" + titles.joined(separator: "|") }
+
+    static func upcoming(preferences: CalendarPreferences, now: Date) -> [DayNotice] {
+        let year = TurkeyCalendar.cal.component(.year, from: now)
+        let entries = (year...(year + 2)).flatMap { TurkeyCalendar.days($0, preferences: preferences) }
+        let alertDays = entries.filter { $0.alerts(preferences) && TurkeyCalendar.alertTime(for: $0.date) > now }
+        return Dictionary(grouping: alertDays, by: \.date).map { date, entries in
+            DayNotice(day: date, fire: TurkeyCalendar.alertTime(for: date), titles: entries.map(\.title).sorted(), hasPublicDay: entries.contains { $0.annualID == nil })
+        }.sorted { $0.fire < $1.fire }
+    }
+
+    func request() -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = "Yarın · " + titles.joined(separator: " · ")
+        content.body = hasPublicDay ? "Paylaşımını hazırlamak için hatırlatma" : "Yıllık özel gün hatırlatması"
+        content.sound = .default
+        content.userInfo = ["calendarDay": day.timeIntervalSince1970]
+        var when = TurkeyCalendar.cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
+        when.calendar = TurkeyCalendar.cal
+        when.timeZone = TurkeyCalendar.cal.timeZone
+        return UNNotificationRequest(identifier: key, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false))
+    }
+}
+
+extension AlertPlan {
+    // Both processes reconcile from the archive. Repeat if a concurrent save
+    // changed it while Notification Center was applying this snapshot.
+    static func synchronize() async throws -> String? {
+        let center = UNUserNotificationCenter.current()
+        AlertAction.register()
+        while true {
+            let items = try Archive.read()
+            let now = Date()
+            let preferences = try CalendarPreferences.read()
+            let upcoming = DayNotice.upcoming(preferences: preferences, now: now)
+            let taskPlan = make(items, now: now)
+            var seen: Set<UUID> = []
+            let firsts = taskPlan.events.filter { seen.insert($0.item.id).inserted }
+            // Reserve the nearest first alerts across both calendars. Leave room
+            // for near-term repeats before queuing more distant national days.
+            let dayLimit = taskPlan.events.count > firsts.count ? 24 : 64
+            let firstDates = firsts.map { (date: $0.date, day: false) } + upcoming.prefix(dayLimit).map { (date: $0.fire, day: true) }
+            let slots = firstDates.sorted { $0.date == $1.date ? (!$0.day && $1.day) : $0.date < $1.date }.prefix(64).filter { $0.day }.count
+            let dayNotices = Array(upcoming.prefix(slots))
+            let plan = make(items, now: now, capacity: 64 - slots)
+            let active = Set(items.filter { !$0.done && ($0.end ?? .distantFuture) > now }.map { $0.id.uuidString })
+            let delivered = await center.deliveredNotifications()
+            center.removeDeliveredNotifications(withIdentifiers: delivered.compactMap {
+                guard let id = $0.request.content.userInfo["task"] as? String, !active.contains(id) else { return nil }
+                return $0.request.identifier
+            })
+            let permission = await center.notificationSettings().authorizationStatus
+            let allowed = [.authorized, .provisional, .ephemeral].contains(permission)
+            let pending = await center.pendingNotificationRequests()
+            let desired = Set(allowed ? plan.events.map(\.key) + dayNotices.map(\.key) : [])
+            center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { !desired.contains($0) })
+            let installed = Set(pending.map(\.identifier))
+            var failed: [String] = []
+            if allowed {
+                for notice in dayNotices where !installed.contains(notice.key) {
+                    do { try await center.add(notice.request()) } catch { failed.append(contentsOf: notice.titles) }
+                }
+                for event in plan.events where !installed.contains(event.key) {
+                    do { try await center.add(event.request()) } catch { failed.append(event.item.title) }
+                }
+            }
+            guard try Archive.read() == items, try CalendarPreferences.read() == preferences else { continue }
+            if !allowed && (!plan.events.isEmpty || !upcoming.isEmpty) { return "Hatırlatmaları almak için bildirim iznini aç." }
+            var notes: [String] = []
+            let missing = Array(Set(plan.missedFirst + failed)).sorted()
+            if !missing.isEmpty { notes.append("Uyarısı sıraya alınamayan görevler: " + missing.joined(separator: ", ")) }
+            if !plan.limitedRepeats.isEmpty { notes.append("İlerideki tekrarları yenilemek için uygulamayı yeniden aç: " + plan.limitedRepeats.joined(separator: ", ")) }
+            if dayNotices.isEmpty && !upcoming.isEmpty { notes.append("Takvim uyarıları için bildirim sırası dolu. Uygulamayı yeniden açarak sırayı yenile.") }
+            return notes.isEmpty ? nil : notes.joined(separator: "\n")
+        }
+    }
+}

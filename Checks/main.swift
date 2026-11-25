@@ -1,0 +1,83 @@
+import Foundation
+
+// Build with Shared/Planning.swift so these checks exercise the production planner.
+let now = Date(timeIntervalSince1970: 1_900_000_000)
+var repeating = Reminder()
+repeating.title = "Beş dakikada bir"
+repeating.start = now.addingTimeInterval(60)
+repeating.important = true
+repeating.minutes = 5
+
+var meeting = Reminder()
+meeting.title = "Tasarım toplantısı"
+meeting.meeting = true
+meeting.meetingAt = now.addingTimeInterval(86_400)
+meeting.start = meeting.eventTime.addingTimeInterval(-1800)
+meeting.alertAt = meeting.eventTime.addingTimeInterval(-600)
+
+let full = AlertPlan.make([repeating, meeting], now: now)
+precondition(full.events.count == 64)
+precondition(full.events.prefix(2).map(\.item.id) == [repeating.id, meeting.id])
+precondition(full.events[1].date == meeting.alertAt)
+precondition(full.missedFirst.isEmpty && full.limitedRepeats == [repeating.title])
+precondition(!meeting.active(at: meeting.start.addingTimeInterval(-1)))
+precondition(meeting.active(at: meeting.start))
+
+let many = (1...65).map { index -> Reminder in
+    var item = Reminder()
+    item.title = "Görev \(index)"
+    item.start = now.addingTimeInterval(Double(index * 60))
+    return item
+}
+precondition(AlertPlan.make(many, now: now).missedFirst == ["Görev 65"])
+
+repeating.start = now.addingTimeInterval(-600)
+repeating.snoozedUntil = now.addingTimeInterval(600)
+let snoozed = AlertPlan.make([repeating], now: now)
+precondition(snoozed.events.first?.date == repeating.snoozedUntil)
+precondition(snoozed.events[1].date == now.addingTimeInterval(900))
+repeating.end = now.addingTimeInterval(650)
+precondition(AlertPlan.make([repeating], now: now).events.count == 1)
+repeating.done = true
+repeating.undoUntil = now.addingTimeInterval(15)
+precondition(AlertPlan.make([repeating], now: now).events.isEmpty)
+precondition(repeating.canUndo(at: now))
+precondition(!repeating.canUndo(at: now.addingTimeInterval(15)))
+
+let oldJSON = #"{"id":"00000000-0000-0000-0000-000000000001","title":"Eski kayıt","horizon":"near","start":100,"important":false,"minutes":60,"done":false}"#
+let old = try JSONDecoder().decode(Reminder.self, from: Data(oldJSON.utf8))
+precondition(old.eventTime == old.start && old.alertTime == old.start)
+
+let invite = Invitation("Yarın 14.00 iptal, 16.00’da görüşelim https://example.com/doc https://example.com/meet")
+let calendar = TurkeyCalendar.cal
+precondition(invite.dates.map { calendar.component(.hour, from: $0) } == [14, 16])
+precondition(invite.dates.allSatisfy { calendar.isDateInTomorrow($0) })
+precondition(invite.links.count == 2)
+let dayOnly = Invitation("25.11.2027 https://example.com/14.30")
+precondition(dayOnly.day != nil && dayOnly.dates.isEmpty)
+let single = Invitation("25.11.2027 saat 14:30")
+precondition(single.dates.count == 1 && calendar.component(.minute, from: single.dates[0]) == 30)
+print("Bildirim sırası, erteleme, geri alma süresi, eski kayıtlar ve davet seçimleri doğrulandı.")
+
+var preferences = CalendarPreferences()
+var birthday = AnnualDay()
+birthday.name = "Deniz"
+birthday.date = TurkeyCalendar.date(2000, 2, 29)
+preferences.annual.append(birthday)
+let days2027 = TurkeyCalendar.days(2027, preferences: preferences)
+let days2028 = TurkeyCalendar.days(2028, preferences: preferences)
+precondition(days2027.first { $0.annualID == birthday.id }?.date == TurkeyCalendar.date(2027, 2, 28))
+precondition(days2028.first { $0.annualID == birthday.id }?.date == TurkeyCalendar.date(2028, 2, 29))
+let teachers = days2027.first { $0.title == "Öğretmenler Günü" }!
+precondition(teachers.alerts(preferences))
+preferences.overrides[teachers.preferenceKey] = false
+precondition(!teachers.alerts(preferences))
+precondition(TurkeyCalendar.days(2027, preferences: preferences).contains { $0.title == teachers.title })
+precondition(!days2027.first { $0.title == "Kütüphaneler Haftası" }!.alerts(preferences))
+let newYear = TurkeyCalendar.date(2027, 1, 1)
+let previous = calendar.dateComponents([.year, .month, .day, .hour], from: TurkeyCalendar.alertTime(for: newYear))
+precondition(previous.year == 2026 && previous.month == 12 && previous.day == 31 && previous.hour == 9)
+precondition(days2027.first { $0.title == "Anneler Günü" }?.date == TurkeyCalendar.date(2027, 5, 9))
+precondition(days2027.first { $0.title == "Ramazan Bayramı · 1. gün" }?.date == TurkeyCalendar.date(2027, 3, 9))
+precondition(days2027.first { $0.title == "Kurban Bayramı arifesi" }?.kind.hasPrefix("Yarım gün") == true)
+print("Takvim görünürlüğü, paylaşım tercihleri, yıllık günler ve bir gün önceki uyarı doğrulandı.")

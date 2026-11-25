@@ -1,0 +1,99 @@
+import SwiftUI
+import ActivityKit
+import WidgetKit
+import UserNotifications
+
+struct TaskCard: ActivityAttributes {
+    struct ContentState: Codable, Hashable {
+        var title: String
+        var start: Date
+    }
+    var id: UUID
+}
+
+enum Archive {
+    static func location() throws -> URL {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "SharedGroup") as? String,
+              let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+        else { throw CocoaError(.fileNoSuchFile) }
+        return directory.appendingPathComponent("reminders.json")
+    }
+
+    static func read() throws -> [Reminder] {
+        let url = try location()
+        do { return try JSONDecoder().decode([Reminder].self, from: Data(contentsOf: url)) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [] }
+    }
+
+    static func photoURL(_ id: UUID) throws -> URL {
+        try location().deletingLastPathComponent().appendingPathComponent(id.uuidString + ".jpg")
+    }
+
+    @discardableResult
+    static func change(photo: Data? = nil, _ update: @escaping (inout [Reminder]) throws -> UUID?) throws -> [Reminder] {
+        let url = try location()
+        var coordinationError: NSError?
+        var result: Result<[Reminder], Error>?
+        NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: [], error: &coordinationError) { _ in
+            result = Result {
+                let old = try read()
+                var items = old
+                let photoID = try update(&items)
+                for index in items.indices where (items[index].done && !items[index].canUndo(at: .now)) || (items[index].end ?? .distantFuture) <= .now {
+                    items[index].photoID = nil
+                }
+                let retained = Set(items.compactMap(\.photoID))
+                if let photoID, let photo, retained.contains(photoID) {
+                    try photo.write(to: photoURL(photoID), options: .atomic)
+                }
+                if items != old {
+                    try JSONEncoder().encode(items).write(to: url, options: .atomic)
+                }
+                // Also retry cleanup after an interrupted write or removal.
+                let files = try FileManager.default.contentsOfDirectory(at: url.deletingLastPathComponent(), includingPropertiesForKeys: nil)
+                for file in files where file.pathExtension == "jpg" {
+                    if let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent), !retained.contains(id) {
+                        try FileManager.default.removeItem(at: file)
+                    }
+                }
+                return items
+            }
+        }
+        if let coordinationError { throw coordinationError }
+        guard let result else { throw CocoaError(.fileWriteUnknown) }
+        return try result.get()
+    }
+
+    static func save(_ item: Reminder, photo: Data? = nil) throws -> [Reminder] {
+        try change(photo: photo) { items in
+            if let index = items.firstIndex(where: { $0.id == item.id }) {
+                guard !items[index].done else { throw CocoaError(.userCancelled) }
+                var edited = item
+                edited.snoozedUntil = items[index].snoozedUntil
+                items[index] = edited
+            } else { items.append(item) }
+            return item.photoID
+        }
+    }
+
+    static func visible(_ items: [Reminder], _ horizon: Horizon, at date: Date) -> [Reminder] {
+        items.filter { $0.horizon == horizon && $0.active(at: date) }.sorted {
+            if $0.important != $1.important { return $0.important }
+            if $0.start != $1.start { return $0.start < $1.start }
+            return $0.id.uuidString < $1.id.uuidString
+        }
+    }
+}
+
+#if MAIN_APP || SHARE_EXTENSION
+extension CalendarPreferences {
+    static func location() throws -> URL {
+        try Archive.location().deletingLastPathComponent().appendingPathComponent("calendar.json")
+    }
+    static func read() throws -> Self {
+        do { return try JSONDecoder().decode(Self.self, from: Data(contentsOf: location())) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return Self() }
+    }
+    func save() throws { try JSONEncoder().encode(self).write(to: Self.location(), options: .atomic) }
+}
+#endif

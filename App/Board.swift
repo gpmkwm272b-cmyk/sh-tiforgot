@@ -1,0 +1,149 @@
+import SwiftUI
+import ActivityKit
+import UserNotifications
+import WidgetKit
+
+@MainActor
+final class Board: ObservableObject {
+    static let shared = Board()
+    @Published private(set) var items: [Reminder] = []
+    @Published var tab = 0
+    @Published var calendarDate = Date()
+    @Published private(set) var calendarPrefs = CalendarPreferences()
+    @Published var openedItem: Reminder?
+    @Published var message: String?
+    @Published var notificationNote: String?
+    private var worker: Task<Void, Never>?
+    private var dirty = false
+
+    func load() {
+        do { items = try Archive.change { _ in nil }; calendarPrefs = try CalendarPreferences.read(); refresh() }
+        catch { message = "Görevler okunamadı. Paylaşılan uygulama grubu ayarını kontrol et." }
+    }
+
+    @discardableResult
+    func changeCalendar(_ change: (inout CalendarPreferences) -> Void) -> Bool {
+        do {
+            var prefs = try CalendarPreferences.read()
+            change(&prefs)
+            try prefs.save()
+            calendarPrefs = prefs
+            refresh()
+            return true
+        } catch { message = "Takvim kaydedilemedi. " + error.localizedDescription; return false }
+    }
+
+    func save(_ item: Reminder) throws {
+        items = try Archive.save(item)
+        WidgetCenter.shared.reloadAllTimelines()
+        refresh()
+    }
+
+    func complete(_ id: UUID) throws {
+        items = try Archive.change { items in
+            if let i = items.firstIndex(where: { $0.id == id && !$0.done }) {
+                items[i].done = true
+                items[i].undoUntil = Date.now.addingTimeInterval(15)
+            }
+            return nil
+        }
+        WidgetCenter.shared.reloadAllTimelines()
+        refresh()
+    }
+
+    func undo(_ id: UUID) throws {
+        items = try Archive.change { items in
+            if let i = items.firstIndex(where: { $0.id == id && $0.canUndo(at: .now) }) {
+                items[i].done = false
+                items[i].undoUntil = nil
+            }
+            return nil
+        }
+        WidgetCenter.shared.reloadAllTimelines()
+        refresh()
+    }
+
+    func handle(_ response: UNNotificationResponse) async {
+        if let stamp = response.notification.request.content.userInfo["calendarDay"] as? NSNumber {
+            calendarDate = Date(timeIntervalSince1970: stamp.doubleValue)
+            tab = 1
+            return
+        }
+        guard let value = response.notification.request.content.userInfo["task"] as? String,
+              let id = UUID(uuidString: value) else { return }
+        do {
+            guard let item = try Archive.read().first(where: { $0.id == id && !$0.done && ($0.end ?? .distantFuture) > .now }) else { return }
+            if [AlertAction.join, UNNotificationDefaultActionIdentifier].contains(response.actionIdentifier) { tab = 0 }
+            switch response.actionIdentifier {
+            case AlertAction.done: try complete(id)
+            case AlertAction.snooze:
+                items = try Archive.change { all in
+                    if let i = all.firstIndex(where: { $0.id == id && !$0.done }) {
+                        all[i].snoozedUntil = Date.now.addingTimeInterval(600)
+                    }
+                    return nil
+                }
+                let center = UNUserNotificationCenter.current()
+                let notifications = await center.deliveredNotifications()
+                center.removeDeliveredNotifications(withIdentifiers: notifications.filter {
+                    ($0.request.content.userInfo["task"] as? String) == value
+                }.map { $0.request.identifier })
+                refresh()
+            case AlertAction.join:
+                if let url = item.link, await UIApplication.shared.open(url) { return }
+                openedItem = item
+            case UNNotificationDefaultActionIdentifier: openedItem = item
+            default: return
+            }
+            await settle()
+        } catch { message = error.localizedDescription }
+    }
+
+    func refresh() {
+        dirty = true
+        guard worker == nil else { return }
+        worker = Task {
+            while dirty {
+                dirty = false
+                await syncCards()
+                await syncNotifications()
+            }
+            worker = nil
+        }
+    }
+
+    func settle() async { await worker?.value }
+
+    func showCard(_ item: Reminder) async {
+        await settle()
+        guard items.contains(where: { $0.id == item.id && $0.active(at: .now) }),
+              item.horizon == .near else { return }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+            message = "Canlı Etkinlikleri iPhone ayarlarından açabilirsin."
+            return
+        }
+        for card in Activity<TaskCard>.activities {
+            if card.attributes.id == item.id { return }
+        }
+        do {
+            let content = ActivityContent(state: TaskCard.ContentState(title: item.title, start: item.eventTime), staleDate: item.end)
+            _ = try Activity.request(attributes: TaskCard(id: item.id), content: content, pushType: nil)
+        } catch { message = "Canlı kart başlatılamadı. " + error.localizedDescription }
+    }
+
+    private func syncCards() async {
+        for card in Activity<TaskCard>.activities {
+            if let item = items.first(where: { $0.id == card.attributes.id && $0.horizon == .near && $0.active(at: .now) }) {
+                let state = TaskCard.ContentState(title: item.title, start: item.eventTime)
+                if card.content.state != state || card.content.staleDate != item.end {
+                    await card.update(ActivityContent(state: state, staleDate: item.end))
+                }
+            } else { await card.end(nil, dismissalPolicy: .immediate) }
+        }
+    }
+
+    private func syncNotifications() async {
+        do { notificationNote = try await AlertPlan.synchronize() }
+        catch { notificationNote = "Bildirimler planlanamadı. " + error.localizedDescription }
+    }
+}
