@@ -78,23 +78,6 @@ enum TurkeyCalendar {
         for (month, day, title, post) in commemorations { add(date(year, month, day), title, "Özel gün", post) }
         add(nth(year, 5, weekday: 1, number: 2), "Anneler Günü", "Özel gün", true)
         add(nth(year, 6, weekday: 1, number: 3), "Babalar Günü", "Özel gün", true)
-        add(nth(year, 9, weekday: 7, number: 2), "Dünya İlk Yardım Günü", "Özel gün")
-        add(offset(nth(year, 10, weekday: 2, number: 1), 3), "Dünya Disleksi Günü", "Özel gün")
-        for (month, day, length, title) in weeks {
-            add(date(year, month, day), title, "Belirli hafta", length: length)
-        }
-        for (month, n, title) in mondayWeeks {
-            add(nth(year, month, weekday: 2, number: n), title, "Belirli hafta", length: 7)
-        }
-        for (month, day, title) in containingWeeks {
-            let anchor = date(year, month, day)
-            add(offset(anchor, -((cal.component(.weekday, from: anchor) + 5) % 7)), title, "Belirli hafta", length: 7)
-        }
-        for (month, title) in [(2, "Vergi Haftası"), (3, "Kütüphaneler Haftası")] {
-            let end = offset(date(year, month + 1, 1), -1)
-            add(offset(end, -((cal.component(.weekday, from: end) + 5) % 7)), title, "Belirli hafta", length: 7)
-        }
-        add(offset(nth(year, 9, weekday: 2, number: 3), 4), "Öğrenciler Günü", "Özel gün")
         for row in religious[year] ?? [] {
             let eve = row.title.contains("arifesi")
             let feast = row.title.contains("Bayramı ·")
@@ -111,34 +94,27 @@ enum TurkeyCalendar {
         (10,28,"Cumhuriyet Bayramı başlangıcı"), (10,29,"Cumhuriyet Bayramı")]
 
     static let commemorations = [(2,14,"Sevgililer Günü",true), (3,8,"Dünya Kadınlar Günü",true),
-        (3,12,"İstiklâl Marşı’nın Kabulü ve Mehmet Akif Ersoy’u Anma Günü",true), (3,14,"Tıp Bayramı",true),
-        (3,18,"Çanakkale Zaferi ve Şehitleri Anma Günü",true), (3,21,"Nevruz",true),
-        (3,22,"Dünya Su Günü",false), (3,27,"Dünya Tiyatrolar Günü",false),
-        (4,2,"Dünya Otizm Farkındalık Günü",false), (4,7,"Kişisel Verileri Koruma Günü",false),
-        (4,7,"Dünya Sağlık Günü",false), (4,26,"Dünya Fikrî Mülkiyet Günü",false),
-        (4,29,"Kût’ül Amâre Zaferi",false), (5,25,"Etik Günü",false), (5,29,"İstanbul’un Fethi",true),
-        (9,7,"Uluslararası Temiz Hava Günü",false), (9,19,"Gaziler Günü",true),
-        (9,28,"Dünya Okul Sütü Günü",false), (10,4,"Hayvanları Koruma Günü",true),
-        (10,13,"Dünya Afet Azaltma Günü",false), (10,24,"Birleşmiş Milletler Günü",false),
-        (11,10,"Atatürk’ü Anma Günü",true), (11,12,"Afet Eğitimi Hazırlık Günü",false),
-        (11,14,"Dünya Diyabet Günü",false), (11,20,"Dünya Çocuk Hakları Günü",true),
-        (11,20,"Dünya Felsefe Günü (MEB)",false), (11,24,"Öğretmenler Günü",true),
-        (12,3,"Dünya Engelliler Günü",true), (12,4,"Dünya Madenciler Günü",false),
-        (12,5,"Türk Kadınına Seçme ve Seçilme Hakkının Verilişi",true), (12,10,"İnsan Hakları Günü",false)]
+        (3,18,"Çanakkale Zaferi ve Şehitleri Anma Günü",true), (11,10,"Atatürk’ü Anma Günü",true),
+        (11,24,"Öğretmenler Günü",true)]
 
-    static let weeks = [(3,8,7,"Bilim ve Teknoloji Haftası"), (3,15,7,"Tüketiciyi Koruma Haftası"),
-        (3,18,7,"Yaşlılar Haftası"), (3,21,6,"Orman Haftası"), (4,1,7,"Kanser Haftası"),
-        (4,7,7,"Dünya Sağlık Haftası"), (4,15,8,"Turizm Haftası"), (5,4,7,"İş Sağlığı ve Güvenliği Haftası"),
-        (5,10,7,"Engelliler Haftası"), (5,18,7,"Müzeler Haftası"), (10,8,5,"Ahilik Kültürü Haftası"),
-        (10,29,7,"Kızılay Haftası"), (11,2,7,"Lösemili Çocuklar Haftası"), (11,3,7,"Organ Bağışı ve Nakli Haftası"),
-        (11,10,7,"Atatürk Haftası"), (11,21,7,"Ağız ve Diş Sağlığı Haftası"), (12,7,11,"Mevlana Haftası"),
-        (12,12,7,"Tutum, Yatırım ve Türk Malları Haftası"), (12,20,8,"Mehmet Akif Ersoy’u Anma Haftası")]
-    static let mondayWeeks = [(1,2,"Enerji Tasarrufu Haftası"), (3,1,"Girişimcilik Haftası"),
-        (5,1,"Bilişim Haftası"), (5,1,"Trafik ve İlkyardım Haftası"), (5,2,"Vakıflar Haftası"),
-        (6,1,"Hayat Boyu Öğrenme Haftası"), (6,2,"Çevre ve İklim Değişikliği Haftası"),
-        (9,3,"İlköğretim Haftası"), (10,1,"Disleksi Haftası")]
-    static let containingWeeks = [(3,1,"Yeşilay Haftası"), (3,21,"Türk Dünyası ve Toplulukları Haftası"),
-        (12,10,"İnsan Hakları ve Demokrasi Haftası")]
+    // Short labels written inside the month grid.
+    static func short(_ title: String) -> String {
+        let fixed = ["Yılbaşı": "Yılbaşı", "Ulusal Egemenlik ve Çocuk Bayramı": "23 Nisan",
+            "Emek ve Dayanışma Günü": "1 Mayıs", "Atatürk’ü Anma, Gençlik ve Spor Bayramı": "19 Mayıs",
+            "Demokrasi ve Millî Birlik Günü": "15 Temmuz", "Zafer Bayramı": "Zafer",
+            "Cumhuriyet Bayramı başlangıcı": "Arife", "Cumhuriyet Bayramı": "Cumhuriyet",
+            "Sevgililer Günü": "Sevgililer", "Dünya Kadınlar Günü": "Kadınlar",
+            "Çanakkale Zaferi ve Şehitleri Anma Günü": "Çanakkale", "Atatürk’ü Anma Günü": "Atatürk",
+            "Öğretmenler Günü": "Öğretmenler", "Anneler Günü": "Anneler", "Babalar Günü": "Babalar",
+            "Üç Ayların Başlangıcı": "Üç Aylar", "Ramazan Başlangıcı": "Ramazan", "Kadir Gecesi": "Kadir",
+            "Aşure Günü": "Aşure", "Hicri Yılbaşı": "Hicri Yılb."]
+        if let label = fixed[title] { return label }
+        if title.contains("arifesi") { return "Arife" }
+        if title.hasPrefix("Ramazan Bayramı") { return "Ramazan Bay." }
+        if title.hasPrefix("Kurban Bayramı") { return "Kurban Bay." }
+        if title.hasSuffix(" Kandili") { return String(title.dropLast(8)) + " K." }
+        return title
+    }
 
     struct ReligiousDate { var month: Int; var day: Int; var title: String }
     // Published civil dates. For a night spanning two dates use the evening it begins.

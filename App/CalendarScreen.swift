@@ -81,7 +81,6 @@ struct CalendarScreen: View {
                 }
                 DisclosureGroup("Takvim kaynakları") {
                     Link("Resmî tatiller ve dinî günler · Diyanet", destination: URL(string: "https://vakithesaplama.diyanet.gov.tr/icerik.php?icerik=153")!)
-                    Link("Belirli gün ve haftalar · MEB", destination: URL(string: "https://meb.gov.tr/belirli-gun-ve-haftalar-cizelgesi/duyuru/11814")!)
                 }
             }
             .navigationTitle("Takvim")
@@ -118,17 +117,25 @@ struct CalendarScreen: View {
         let count = cal.range(of: .day, in: .month, for: first)!.count
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: 7), spacing: 4) {
             ForEach(["Pzt","Sal","Çar","Per","Cum","Cmt","Paz"], id: \.self) { Text($0).font(.caption2) }
-            ForEach(0..<padding, id: \.self) { _ in Color.clear.frame(height: 36) }
+            ForEach(0..<padding, id: \.self) { _ in Color.clear.frame(height: 52) }
             ForEach(0..<count, id: \.self) { index in
                 let date = TurkeyCalendar.offset(first, index)
                 let marks = entries.filter { $0.date <= date && date <= $0.last }
-                let holiday = marks.contains { $0.kind == "Resmî tatil" || $0.kind.hasPrefix("Yarım gün") }
-                let occupied = !marks.isEmpty || board.items.contains { occurs($0, on: date) }
+                let isHoliday = { (d: CalendarDay) in d.kind == "Resmî tatil" || d.kind.hasPrefix("Yarım gün") }
+                let holiday = marks.contains(where: isHoliday)
+                let main = marks.first(where: isHoliday) ?? marks.first
+                let hasTask = board.items.contains { occurs($0, on: date) }
                 Button { board.calendarDate = date } label: {
-                    VStack(spacing: 2) {
+                    VStack(spacing: 1) {
                         Text(String(index + 1)).font(.body.monospacedDigit())
-                        Circle().fill(occupied ? (holiday ? Color.red : Color.indigo) : Color.clear).frame(width: 5, height: 5)
-                    }.frame(maxWidth: .infinity, minHeight: 36)
+                            .foregroundStyle(holiday ? Color.red : Color.primary)
+                        Text(main.map { $0.annualID == nil ? TurkeyCalendar.short($0.title) : $0.title } ?? " ")
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(holiday ? Color.red : Color.indigo)
+                            .lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.center)
+                            .frame(height: 22, alignment: .top)
+                        Circle().fill(hasTask ? Color.secondary : Color.clear).frame(width: 4, height: 4)
+                    }.frame(maxWidth: .infinity, minHeight: 52)
                         .background(date == selected ? Color.indigo.opacity(0.2) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
                 }.buttonStyle(.plain)
                     .accessibilityLabel(Text(date, format: .dateTime.day().month(.wide).year()))
