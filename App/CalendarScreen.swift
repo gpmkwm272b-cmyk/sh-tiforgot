@@ -75,7 +75,7 @@ struct CalendarScreen: View {
                         Button("Yıllık özel gün") { var item = AnnualDay(); item.date = selected; annual = item }
                     }
                 } header: { Text(selected, format: .dateTime.weekday(.wide).day().month(.wide)) }
-                  footer: { Text("Çanı açık günler bir gün önce Türkiye saatiyle 09.00’da hatırlatılır.") }
+                  footer: { Text("Çanı açık günler bir gün önce, yıllık özel günler 2 gün ve 1 gün önce saat 09.00’da hatırlatılır.") }
                 if TurkeyCalendar.religious[year] == nil {
                     Text(year < 2022 ? "Bu yıl için yalnızca kişisel kayıtlar gösteriliyor." : "Bu yıl için doğrulanmış dinî gün verisi yüklü değil.").font(.footnote)
                 }
@@ -181,7 +181,7 @@ struct AnnualEditor: View {
                 }
                 DatePicker("İlk tarih", selection: $day.date, displayedComponents: .date)
                 Text("Her yıl aynı gün tekrarlanır. 29 Şubat, artık olmayan yıllarda 28 Şubat’ta gösterilir.").font(.footnote)
-                Toggle("Bir gün önce hatırlat", isOn: $day.notify)
+                Toggle("2 gün ve 1 gün önce hatırlat", isOn: $day.notify)
                 if board.calendarPrefs.annual.contains(where: { $0.id == day.id }) {
                     Button("Yıllık kaydı sil", role: .destructive) { deleting = true }
                 }

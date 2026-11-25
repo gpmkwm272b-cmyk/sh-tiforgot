@@ -38,20 +38,26 @@ struct DayNotice {
     let fire: Date
     let titles: [String]
     let hasPublicDay: Bool
-    var key: String { "day|\(Int(day.timeIntervalSince1970))|" + titles.joined(separator: "|") }
+    var lead = 1
+    var key: String { "day|\(Int(day.timeIntervalSince1970))|\(lead)|" + titles.joined(separator: "|") }
 
     static func upcoming(preferences: CalendarPreferences, now: Date) -> [DayNotice] {
         let year = TurkeyCalendar.cal.component(.year, from: now)
         let entries = (year...(year + 2)).flatMap { TurkeyCalendar.days($0, preferences: preferences) }
-        let alertDays = entries.filter { $0.alerts(preferences) && TurkeyCalendar.alertTime(for: $0.date) > now }
-        return Dictionary(grouping: alertDays, by: \.date).map { date, entries in
-            DayNotice(day: date, fire: TurkeyCalendar.alertTime(for: date), titles: entries.map(\.title).sorted(), hasPublicDay: entries.contains { $0.annualID == nil })
+        // Personal yearly days get a heads-up two days ahead as well as the day before.
+        let pairs = entries.filter { $0.alerts(preferences) }.flatMap { entry in
+            (entry.annualID == nil ? [1] : [2, 1]).map { (entry: entry, lead: $0) }
+        }.filter { TurkeyCalendar.alertTime(for: $0.entry.date, lead: $0.lead) > now }
+        return Dictionary(grouping: pairs, by: { "\($0.entry.date.timeIntervalSince1970)|\($0.lead)" }).values.map { group in
+            let first = group[0]
+            return DayNotice(day: first.entry.date, fire: TurkeyCalendar.alertTime(for: first.entry.date, lead: first.lead),
+                             titles: group.map(\.entry.title).sorted(), hasPublicDay: group.contains { $0.entry.annualID == nil }, lead: first.lead)
         }.sorted { $0.fire < $1.fire }
     }
 
     func request() -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        content.title = "Yarın · " + titles.joined(separator: " · ")
+        content.title = (lead == 1 ? "Yarın · " : "\(lead) gün sonra · ") + titles.joined(separator: " · ")
         content.body = hasPublicDay ? "Paylaşımını hazırlamak için hatırlatma" : "Yıllık özel gün hatırlatması"
         content.sound = .default
         content.userInfo = ["calendarDay": day.timeIntervalSince1970]

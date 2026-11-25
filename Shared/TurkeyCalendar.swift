@@ -50,8 +50,8 @@ enum TurkeyCalendar {
         let first = date(year, month, 1)
         return offset(first, (weekday - cal.component(.weekday, from: first) + 7) % 7 + 7 * (number - 1))
     }
-    static func alertTime(for day: Date) -> Date {
-        cal.date(bySettingHour: 9, minute: 0, second: 0, of: offset(day, -1))!
+    static func alertTime(for day: Date, lead: Int = 1) -> Date {
+        cal.date(bySettingHour: 9, minute: 0, second: 0, of: offset(day, -lead))!
     }
 
     static func days(_ year: Int, preferences: CalendarPreferences) -> [CalendarDay] {
