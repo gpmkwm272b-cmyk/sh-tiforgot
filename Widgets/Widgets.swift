@@ -33,7 +33,7 @@ struct Provider: TimelineProvider {
 }
 
 struct ListWidget: Widget {
-    let horizon: Horizon
+    var horizon: Horizon = .near
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "list." + horizon.rawValue, provider: Provider(horizon: horizon)) { entry in
             ListFace(entry: entry, horizon: horizon)
