@@ -88,8 +88,8 @@ struct CalendarScreen: View {
                             var item = Reminder()
                             item.meeting = true
                             item.meetingAt = chosenTime
-                            item.start = chosenTime.addingTimeInterval(-1800)
-                            item.alertAt = chosenTime.addingTimeInterval(-600)
+                            item.start = TurkeyCalendar.cal.startOfDay(for: chosenTime)
+                            item.alertAt = chosenTime.addingTimeInterval(-1800)
                             edit = item
                         } label: { Label("Toplantı", systemImage: "video") }
                         Button { var item = AnnualDay(); item.date = selected; annual = item } label: { Label("Yıllık özel gün", systemImage: "gift") }

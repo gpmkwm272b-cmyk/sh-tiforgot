@@ -51,8 +51,8 @@ struct MeetingForm: View {
         item.meeting = true
         let event = invitation.dates.first ?? invitation.day ?? .now
         item.meetingAt = event
-        item.start = event.addingTimeInterval(-1800)
-        item.alertAt = event.addingTimeInterval(-600)
+        item.start = TurkeyCalendar.cal.startOfDay(for: event)
+        item.alertAt = event.addingTimeInterval(-1800)
         if let link = meetingLink(invitation.links) { item.link = link }
         return (item, invitation)
     }

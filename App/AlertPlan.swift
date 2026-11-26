@@ -39,9 +39,29 @@ struct DayNotice {
     let titles: [String]
     let hasPublicDay: Bool
     var lead = 1
-    var key: String { "day|\(Int(day.timeIntervalSince1970))|\(lead)|" + titles.joined(separator: "|") }
+    var morning = false
+    var key: String { (morning ? "morning|" : "day|") + "\(Int(day.timeIntervalSince1970))|\(lead)|" + titles.joined(separator: "|") }
 
-    static func upcoming(preferences: CalendarPreferences, now: Date) -> [DayNotice] {
+    /// A 08.00 summary of the day's meetings, for the next two weeks.
+    static func mornings(items: [Reminder], now: Date) -> [DayNotice] {
+        let cal = TurkeyCalendar.cal
+        let horizon = now.addingTimeInterval(14 * 86_400)
+        let meetings = items.filter { $0.meeting == true && !$0.done && $0.eventTime > now && $0.eventTime < horizon }
+        return Dictionary(grouping: meetings, by: { cal.startOfDay(for: $0.eventTime) }).compactMap { day, group in
+            let fire = cal.date(bySettingHour: 8, minute: 0, second: 0, of: day)!
+            guard fire > now else { return nil }
+            let lines = group.sorted { $0.eventTime < $1.eventTime }.map {
+                $0.eventTime.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute()) + " " + $0.title
+            }
+            return DayNotice(day: day, fire: fire, titles: lines, hasPublicDay: false, morning: true)
+        }
+    }
+
+    static func upcoming(preferences: CalendarPreferences, now: Date, items: [Reminder] = []) -> [DayNotice] {
+        upcomingDays(preferences: preferences, now: now).merged(with: mornings(items: items, now: now))
+    }
+
+    static func upcomingDays(preferences: CalendarPreferences, now: Date) -> [DayNotice] {
         let year = TurkeyCalendar.cal.component(.year, from: now)
         let entries = (year...(year + 2)).flatMap { TurkeyCalendar.days($0, preferences: preferences) }
         // Personal yearly days get a heads-up two days ahead as well as the day before.
@@ -57,8 +77,13 @@ struct DayNotice {
 
     func request() -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        content.title = (lead == 1 ? "Yarın · " : "\(lead) gün sonra · ") + titles.joined(separator: " · ")
-        content.body = hasPublicDay ? "Paylaşımını hazırlamak için hatırlatma" : "Yıllık özel gün hatırlatması"
+        if morning {
+            content.title = titles.count == 1 ? "Bugün 1 toplantın var" : "Bugün \(titles.count) toplantın var"
+            content.body = titles.joined(separator: "\n")
+        } else {
+            content.title = (lead == 1 ? "Yarın · " : "\(lead) gün sonra · ") + titles.joined(separator: " · ")
+            content.body = hasPublicDay ? "Paylaşımını hazırlamak için hatırlatma" : "Yıllık özel gün hatırlatması"
+        }
         content.sound = .default
         content.userInfo = ["calendarDay": day.timeIntervalSince1970]
         var when = TurkeyCalendar.cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
@@ -78,7 +103,7 @@ extension AlertPlan {
             let items = try Archive.read()
             let now = Date()
             let preferences = try CalendarPreferences.read()
-            let upcoming = DayNotice.upcoming(preferences: preferences, now: now)
+            let upcoming = DayNotice.upcoming(preferences: preferences, now: now, items: items)
             let taskPlan = make(items, now: now)
             var seen: Set<UUID> = []
             let firsts = taskPlan.events.filter { seen.insert($0.item.id).inserted }
@@ -120,4 +145,8 @@ extension AlertPlan {
             return notes.isEmpty ? nil : notes.joined(separator: "\n")
         }
     }
+}
+
+extension Array where Element == DayNotice {
+    func merged(with other: [DayNotice]) -> [DayNotice] { (self + other).sorted { $0.fire < $1.fire } }
 }
