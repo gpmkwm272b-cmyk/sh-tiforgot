@@ -60,6 +60,7 @@ struct BoardView: View {
     @State private var photoPick: PhotosPickerItem?
     @State private var pendingPhoto: Data?
     @State private var reading = false
+    @State private var newNote: NoteList?
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -76,7 +77,7 @@ struct BoardView: View {
                     }
                     quickEntry
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                        tile("Görev", "checkmark.circle.fill") { invitation = nil; pendingPhoto = nil; edit = Reminder() }
+                        tile("Liste", "list.bullet.rectangle.fill") { newNote = NoteList() }
                         tile("Günlük iş", "repeat") {
                             var item = Reminder()
                             item.repeats = .daily
@@ -120,6 +121,7 @@ struct BoardView: View {
                     section("Bugün", timed.filter(isToday).sorted {
                         $0.important != $1.important ? $0.important : $0.eventTime < $1.eventTime
                     }, empty: "Bugün için bir işin yok. 🎉")
+                    NotesSection()
                     let upcoming = timed.filter { !isToday($0) }.sorted { $0.eventTime < $1.eventTime }
                     if !upcoming.isEmpty { section("Yaklaşanlar", upcoming, empty: "") }
                     let someday = open.filter { $0.horizon == .later }.sorted { $0.start < $1.start }
@@ -157,6 +159,17 @@ struct BoardView: View {
                 }
             }
             .sheet(isPresented: $showWake) { WakeSheet() }
+            .sheet(item: $newNote) { NoteEditor(note: $0) }
+            .onChange(of: board.quickAction, initial: true) { _, action in
+                guard let action else { return }
+                board.quickAction = nil
+                switch action {
+                case "add": quickFocused = true
+                case "wake": showWake = true
+                case "lists": if board.notes.isEmpty { newNote = NoteList() }
+                default: break
+                }
+            }
             .sheet(isPresented: $showSettings) { SettingsSheet() }
             .toolbar { Button { showSettings = true } label: { Image(systemName: "gearshape.fill").foregroundStyle(.secondary) }.accessibilityLabel("Ayarlar") }
             .sheet(item: $newAnnual) { AnnualEditor(day: $0) }
@@ -291,7 +304,9 @@ struct BoardView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(item.title).font(.headline).foregroundStyle(.primary)
                                 HStack(spacing: 8) {
-                                    if item.horizon == .near {
+                                    if let place = item.place {
+                                        Label((item.onLeave ?? false ? "Ayrılınca · " : "Varınca · ") + place.name, systemImage: "mappin")
+                                    } else if item.horizon == .near {
                                         Label { Text(item.eventTime, format: .dateTime.day().month().hour().minute()) }
                                             icon: { Image(systemName: item.meeting == true ? "video" : "clock") }
                                     }
@@ -337,6 +352,7 @@ struct Editor: View {
     @State private var item: Reminder
     @State private var finite: Bool
     @State private var until: Date
+    @State private var pickingPlace = false
     init(item: Reminder) {
         _item = State(initialValue: item)
         _finite = State(initialValue: item.end != nil)
@@ -357,7 +373,7 @@ struct Editor: View {
                         }
                     }
                 }
-                if item.horizon == .near {
+                if item.horizon == .near && item.place == nil {
                 Section("Zaman") {
                     DatePicker("Ne zaman", selection: $item.start)
                     Toggle("Bitiş zamanı belirle", isOn: $finite)
@@ -367,6 +383,25 @@ struct Editor: View {
                     } else { Text("Yapıldı olarak işaretleyene kadar listede kalır.").font(.footnote) }
                 }
                 }
+                Section {
+                    Button { pickingPlace = true } label: {
+                        HStack {
+                            Label(item.place?.name ?? "Konum ekle", systemImage: item.place == nil ? "mappin.and.ellipse" : "mappin.circle.fill")
+                            Spacer()
+                            if item.place != nil { Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                    if item.place != nil {
+                        Picker("Ne zaman", selection: Binding(get: { item.onLeave ?? false }, set: { item.onLeave = $0 })) {
+                            Text("Varınca").tag(false)
+                            Text("Ayrılınca").tag(true)
+                        }.pickerStyle(.segmented)
+                        Button("Konumu kaldır", role: .destructive) { item.place = nil; item.onLeave = nil }
+                    }
+                } header: { Text("Konum") } footer: {
+                    if item.place != nil { Text("Saat yerine bu yere varınca ya da ayrılınca hatırlatır. Her seferinde hatırlatması için Tekrar’dan bir seçenek seç.") }
+                }
+                .sheet(isPresented: $pickingPlace) { PlacePicker { item.place = $0; if item.onLeave == nil { item.onLeave = false } } }
                 Section("Tekrar") {
                     Picker("Tekrarla", selection: $item.repeats) {
                         Text("Tekrarlama").tag(Recurrence?.none)
@@ -393,6 +428,7 @@ struct Editor: View {
                         item.title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
                         item.end = finite ? until : nil
                         if item.horizon == .later { item.start = .now; item.end = nil; item.repeats = nil; item.important = false }
+                        if item.place != nil { item.start = min(item.start, .now); item.alertAt = nil }
                         do { try board.save(item); dismiss() } catch { board.message = error.localizedDescription }
                     }.disabled(invalid)
                 }

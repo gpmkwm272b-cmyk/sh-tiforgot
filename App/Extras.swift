@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 import AppIntents
 import EventKit
 import WidgetKit
+import CoreLocation
+import MapKit
 #if canImport(AlarmKit)
 import AlarmKit
 #endif
@@ -211,6 +213,7 @@ struct BackupFile: Codable {
     var created = Date()
     var items: [Reminder]
     var calendar: CalendarPreferences
+    var notes: [NoteList]? = nil
 }
 
 struct BackupDocument: FileDocument {
@@ -227,7 +230,7 @@ struct BackupDocument: FileDocument {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        return BackupDocument(data: try encoder.encode(BackupFile(items: try Archive.read(), calendar: try CalendarPreferences.read())))
+        return BackupDocument(data: try encoder.encode(BackupFile(items: try Archive.read(), calendar: try CalendarPreferences.read(), notes: try? NoteStore.read())))
     }
 
     static func restore(from url: URL) throws -> Int {
@@ -246,6 +249,12 @@ struct BackupDocument: FileDocument {
         prefs.annual += backup.calendar.annual.filter { !known.contains($0.id) }
         prefs.overrides.merge(backup.calendar.overrides) { current, _ in current }
         try prefs.save()
+        if let notes = backup.notes {
+            var current = (try? NoteStore.read()) ?? []
+            let knownNotes = Set(current.map { $0.id })
+            current += notes.filter { !knownNotes.contains($0.id) }
+            try NoteStore.write(current)
+        }
         return backup.items.count + backup.calendar.annual.count
     }
 }
@@ -353,5 +362,253 @@ final class PhoneCalendar: ObservableObject {
         let start = cal.startOfDay(for: day)
         let end = cal.date(byAdding: .day, value: 1, to: start)!
         return events.filter { $0.startDate < end && $0.endDate > start }
+    }
+}
+
+// MARK: - Note lists
+
+enum NoteStore {
+    static func location() throws -> URL {
+        try Archive.location().deletingLastPathComponent().appendingPathComponent("notes.json")
+    }
+    static func read() throws -> [NoteList] {
+        do { return try JSONDecoder().decode([NoteList].self, from: Data(contentsOf: location())) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [] }
+    }
+    static func write(_ notes: [NoteList]) throws {
+        try JSONEncoder().encode(notes).write(to: location(), options: .atomic)
+    }
+}
+
+struct NotesSection: View {
+    @EnvironmentObject private var board: Board
+    @State private var open: Set<UUID> = []
+    @State private var editing: NoteList?
+
+    var body: some View {
+        if !board.notes.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Listelerim").font(.title3.bold())
+                    Spacer()
+                    Button { editing = NoteList() } label: { Image(systemName: "plus.circle.fill").font(.title3) }
+                        .accessibilityLabel("Yeni liste")
+                }
+                ForEach(board.notes) { note in
+                    let expanded = open.contains(note.id)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button {
+                            withAnimation(.snappy) { if expanded { open.remove(note.id) } else { open.insert(note.id) } }
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "list.bullet.rectangle.fill").font(.title3).foregroundStyle(accent)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(note.title.isEmpty ? "Adsız liste" : note.title).font(.headline).foregroundStyle(.primary)
+                                    if !expanded {
+                                        Text(note.body.replacingOccurrences(of: "\n", with: " · "))
+                                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
+                                    .rotationEffect(.degrees(expanded ? 180 : 0))
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        if expanded {
+                            Text(note.body.isEmpty ? "Boş" : note.body).font(.body).textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 36)
+                            HStack {
+                                Spacer()
+                                Button { editing = note } label: { Label("Düzenle", systemImage: "pencil") }
+                                    .font(.subheadline.bold())
+                            }
+                        }
+                    }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+                }
+            }
+            .sheet(item: $editing) { NoteEditor(note: $0) }
+        }
+    }
+}
+
+struct NoteEditor: View {
+    @EnvironmentObject private var board: Board
+    @Environment(\.dismiss) private var dismiss
+    @State private var note: NoteList
+    @State private var deleting = false
+    @FocusState private var bodyFocused: Bool
+    init(note: NoteList) { _note = State(initialValue: note) }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 0) {
+                TextField("Liste adı (ör. Market)", text: $note.title)
+                    .font(.title2.bold()).padding(.horizontal, 20).padding(.top, 12)
+                TextEditor(text: $note.body)
+                    .focused($bodyFocused)
+                    .scrollContentBackground(.hidden)
+                    .padding(.horizontal, 15)
+                    .overlay(alignment: .topLeading) {
+                        if note.body.isEmpty {
+                            Text("Süt\nYumurta\nEkmek…").foregroundStyle(.tertiary)
+                                .padding(.horizontal, 20).padding(.top, 8).allowsHitTesting(false)
+                        }
+                    }
+            }
+            .navigationTitle("Liste").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Kaydet") { board.saveNote(note); dismiss() }
+                        .disabled(note.title.trimmingCharacters(in: .whitespaces).isEmpty && note.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                if board.notes.contains(where: { $0.id == note.id }) {
+                    ToolbarItem(placement: .bottomBar) {
+                        Button("Listeyi sil", role: .destructive) { deleting = true }
+                    }
+                }
+            }
+            .confirmationDialog("Bu liste silinsin mi?", isPresented: $deleting) {
+                Button("Sil", role: .destructive) { board.deleteNote(note.id); dismiss() }
+            }
+            .onAppear { if !note.title.isEmpty { bodyFocused = true } }
+        }
+    }
+}
+
+// MARK: - Places
+
+enum SavedPlaces {
+    private static let key = "savedPlaces"
+    static func all() -> [Place] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let places = try? JSONDecoder().decode([Place].self, from: data) else { return [] }
+        return places
+    }
+    static func save(_ places: [Place]) { UserDefaults.standard.set(try? JSONEncoder().encode(places), forKey: key) }
+}
+
+@MainActor
+final class LocationGrabber: NSObject, ObservableObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private var waiting: CheckedContinuation<CLLocation?, Never>?
+    override init() { super.init(); manager.delegate = self }
+
+    func ask() { if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() } }
+
+    func current() async -> CLLocation? {
+        ask()
+        return await withCheckedContinuation { continuation in
+            waiting?.resume(returning: nil)
+            waiting = continuation
+            manager.requestLocation()
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        let location = locations.last
+        Task { @MainActor in self.waiting?.resume(returning: location); self.waiting = nil }
+    }
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        Task { @MainActor in self.waiting?.resume(returning: nil); self.waiting = nil }
+    }
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        Task { @MainActor in
+            if status == .denied || status == .restricted { self.waiting?.resume(returning: nil); self.waiting = nil }
+            self.objectWillChange.send()
+        }
+    }
+}
+
+struct PlacePicker: View {
+    @Environment(\.dismiss) private var dismiss
+    let choose: (Place) -> Void
+    @StateObject private var grabber = LocationGrabber()
+    @State private var places = SavedPlaces.all()
+    @State private var newName = ""
+    @State private var query = ""
+    @State private var results: [MKMapItem] = []
+    @State private var busy = false
+    @State private var note: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if !places.isEmpty {
+                    Section("Kayıtlı yerler") {
+                        ForEach(places) { place in
+                            Button { choose(place); dismiss() } label: {
+                                Label(place.name, systemImage: icon(place.name)).foregroundStyle(.primary)
+                            }
+                        }.onDelete { offsets in places.remove(atOffsets: offsets); SavedPlaces.save(places) }
+                    }
+                }
+                Section {
+                    TextField("Yer adı (ör. Ev, İş, Spor salonu)", text: $newName)
+                    Button {
+                        Task {
+                            busy = true
+                            defer { busy = false }
+                            guard let location = await grabber.current() else {
+                                note = "Konum alınamadı. Ayarlar > Shit I Forgot > Konum bölümünden izin ver."
+                                return
+                            }
+                            add(name: newName, at: location.coordinate)
+                        }
+                    } label: {
+                        Label(busy ? "Konum alınıyor…" : "Şu an bulunduğum yeri kaydet", systemImage: "location.fill")
+                    }.disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty || busy)
+                } header: { Text("Yeni yer") } footer: {
+                    Text("Ev için evdeyken, iş için işteyken bu düğmeye basman yeterli.")
+                }
+                Section("Adres ara") {
+                    TextField("Adres veya mekân", text: $query).onSubmit(search)
+                        .submitLabel(.search)
+                    ForEach(results, id: \.self) { item in
+                        Button {
+                            let name = newName.trimmingCharacters(in: .whitespaces).isEmpty ? (item.name ?? "Yer") : newName
+                            add(name: name, at: item.placemark.coordinate)
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text(item.name ?? "Yer").foregroundStyle(.primary)
+                                Text(item.placemark.title ?? "").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                if let note { Text(note).font(.footnote).foregroundStyle(.red) }
+            }
+            .navigationTitle("Yer seç").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } } }
+            .onAppear { grabber.ask() }
+        }
+    }
+
+    private func icon(_ name: String) -> String {
+        let lower = name.lowercased(with: Locale(identifier: "tr_TR"))
+        if lower.contains("ev") { return "house.fill" }
+        if lower.contains("iş") || lower.contains("ofis") { return "briefcase.fill" }
+        if lower.contains("spor") { return "dumbbell.fill" }
+        return "mappin.circle.fill"
+    }
+
+    private func add(name: String, at coordinate: CLLocationCoordinate2D) {
+        let place = Place(name: name.trimmingCharacters(in: .whitespaces), latitude: coordinate.latitude, longitude: coordinate.longitude)
+        places.append(place)
+        SavedPlaces.save(places)
+        choose(place)
+        dismiss()
+    }
+
+    private func search() {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = query
+        Task {
+            results = (try? await MKLocalSearch(request: request).start().mapItems) ?? []
+            note = results.isEmpty ? "Sonuç bulunamadı." : nil
+        }
     }
 }

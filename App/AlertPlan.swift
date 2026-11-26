@@ -1,24 +1,75 @@
 import Foundation
 import UserNotifications
+import CoreLocation
 
 enum AlertAction {
     static let done = "complete"
     static let snooze = "snooze10"
+    static let snoozeHour = "snooze60"
+    static let snoozeEvening = "snoozeEvening"
+    static let snoozeMorning = "snoozeMorning"
     static let join = "join"
     static let task = "task.actions"
     static let meeting = "meeting.actions"
 
+    /// When a snooze action should ring again, or nil for other actions.
+    static func snoozeDate(_ action: String, now: Date = .now) -> Date? {
+        let cal = TurkeyCalendar.cal
+        switch action {
+        case snooze: return now.addingTimeInterval(600)
+        case snoozeHour: return now.addingTimeInterval(3600)
+        case snoozeEvening: return cal.nextDate(after: now, matching: DateComponents(hour: 20, minute: 0), matchingPolicy: .nextTime)
+        case snoozeMorning:
+            let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now))!
+            return cal.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow)
+        default: return nil
+        }
+    }
+
     static func register() {
-        let complete = UNNotificationAction(identifier: done, title: "Yapıldı", options: [])
-        let later = UNNotificationAction(identifier: snooze, title: "10 dk sonra", options: [])
-        let open = UNNotificationAction(identifier: join, title: "Katıl", options: [.foreground])
+        let complete = UNNotificationAction(identifier: done, title: "Yapıldı", options: [], icon: .init(systemImageName: "checkmark"))
+        let later = UNNotificationAction(identifier: snooze, title: "10 dk sonra", options: [], icon: .init(systemImageName: "clock"))
+        let hour = UNNotificationAction(identifier: snoozeHour, title: "1 saat sonra", options: [], icon: .init(systemImageName: "clock.arrow.circlepath"))
+        let evening = UNNotificationAction(identifier: snoozeEvening, title: "Akşam 20.00", options: [], icon: .init(systemImageName: "moon"))
+        let morning = UNNotificationAction(identifier: snoozeMorning, title: "Yarın sabah 09.00", options: [], icon: .init(systemImageName: "sunrise"))
+        let open = UNNotificationAction(identifier: join, title: "Katıl", options: [.foreground], icon: .init(systemImageName: "video"))
         UNUserNotificationCenter.current().setNotificationCategories([
-            UNNotificationCategory(identifier: task, actions: [later, complete], intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: meeting, actions: [open, later, complete], intentIdentifiers: [], options: [])
+            UNNotificationCategory(identifier: task, actions: [complete, later, hour, evening, morning], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: meeting, actions: [open, complete, later, hour], intentIdentifiers: [], options: [])
         ])
     }
 }
 
+/// Arrive/leave reminders. iOS watches at most 20 places per app.
+struct PlaceNotice {
+    let item: Reminder
+    let place: Place
+    var leave: Bool { item.onLeave ?? false }
+    var key: String {
+        ["place", item.id.uuidString, place.id.uuidString, String(place.latitude), String(place.longitude),
+         leave ? "leave" : "arrive", item.repeats == nil ? "once" : "always", item.title].joined(separator: "|")
+    }
+
+    static func all(_ items: [Reminder], now: Date) -> [PlaceNotice] {
+        Array(items.filter { !$0.done && $0.place != nil && ($0.end ?? .distantFuture) > now }
+            .compactMap { item in item.place.map { PlaceNotice(item: item, place: $0) } }.prefix(20))
+    }
+
+    func request() -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = item.title
+        content.body = (leave ? "\(place.name) konumundan ayrıldın" : "\(place.name) konumuna vardın")
+        content.categoryIdentifier = AlertAction.task
+        content.sound = .default
+        content.userInfo = ["task": item.id.uuidString]
+        let region = CLCircularRegion(center: CLLocationCoordinate2D(latitude: place.latitude, longitude: place.longitude),
+                                      radius: place.radius, identifier: key)
+        region.notifyOnEntry = !leave
+        region.notifyOnExit = leave
+        return UNNotificationRequest(identifier: key, content: content,
+                                     trigger: UNLocationNotificationTrigger(region: region, repeats: item.repeats != nil))
+    }
+}
 extension AlertPlan.Event {
     func request() -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
@@ -40,7 +91,9 @@ struct DayNotice {
     let hasPublicDay: Bool
     var lead = 1
     var morning = false
-    var key: String { (morning ? "morning|" : "day|") + "\(Int(day.timeIntervalSince1970))|\(lead)|" + titles.joined(separator: "|") }
+    var heading: String?
+    var bodyText: String?
+    var key: String { (heading != nil ? "custom|" : (morning ? "morning|" : "day|")) + "\(Int(day.timeIntervalSince1970))|\(lead)|" + titles.joined(separator: "|") }
 
     /// A 08.00 summary of the day's meetings, for the next two weeks.
     static func mornings(items: [Reminder], now: Date) -> [DayNotice] {
@@ -57,8 +110,33 @@ struct DayNotice {
         }
     }
 
+    /// Sunday 20.00 overview of the coming Monday–Sunday.
+    static func weekly(items: [Reminder], preferences: CalendarPreferences, now: Date) -> [DayNotice] {
+        let cal = TurkeyCalendar.cal
+        guard let fire = cal.nextDate(after: now, matching: DateComponents(hour: 20, minute: 0, weekday: 1), matchingPolicy: .nextTime) else { return [] }
+        let start = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: fire))!
+        let end = cal.date(byAdding: .day, value: 7, to: start)!
+        let inWeek = { (d: Date) in d >= start && d < end }
+        let open = items.filter { !$0.done && $0.horizon == .near && $0.place == nil }
+        let meetings = open.filter { $0.meeting == true && inWeek($0.eventTime) }
+        let tasks = open.filter { $0.meeting != true && $0.repeats == nil && inWeek($0.eventTime) }
+        let years = Set([cal.component(.year, from: start), cal.component(.year, from: end)])
+        let days = years.flatMap { TurkeyCalendar.days($0, preferences: preferences) }.filter { inWeek($0.date) }
+        var lines: [String] = []
+        if !meetings.isEmpty { lines.append("📅 \(meetings.count) toplantı") }
+        if !tasks.isEmpty { lines.append("✅ \(tasks.count) planlı iş") }
+        let personal = days.filter { $0.annualID != nil }
+        if !personal.isEmpty {
+            lines.append("🎂 " + personal.map { $0.title + " (" + $0.date.formatted(.dateTime.weekday(.abbreviated)) + ")" }.joined(separator: ", "))
+        }
+        let holidays = days.filter { $0.annualID == nil && $0.kind == "Resmî tatil" }
+        if !holidays.isEmpty { lines.append("🏖 " + Set(holidays.map { TurkeyCalendar.short($0.title) }).sorted().joined(separator: ", ")) }
+        let body = lines.isEmpty ? "Takvimin boş görünüyor, keyfine bak." : lines.joined(separator: "\n")
+        return [DayNotice(day: start, fire: fire, titles: [body], hasPublicDay: false, heading: "Haftaya bakış", bodyText: body)]
+    }
+
     static func upcoming(preferences: CalendarPreferences, now: Date, items: [Reminder] = []) -> [DayNotice] {
-        upcomingDays(preferences: preferences, now: now).merged(with: mornings(items: items, now: now))
+        upcomingDays(preferences: preferences, now: now).merged(with: mornings(items: items, now: now) + weekly(items: items, preferences: preferences, now: now))
     }
 
     static func upcomingDays(preferences: CalendarPreferences, now: Date) -> [DayNotice] {
@@ -77,7 +155,10 @@ struct DayNotice {
 
     func request() -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        if morning {
+        if let heading {
+            content.title = heading
+            content.body = bodyText ?? ""
+        } else if morning {
             content.title = titles.count == 1 ? "Bugün 1 toplantın var" : "Bugün \(titles.count) toplantın var"
             content.body = titles.joined(separator: "\n")
         } else {
@@ -123,13 +204,17 @@ extension AlertPlan {
             let permission = await center.notificationSettings().authorizationStatus
             let allowed = [.authorized, .provisional, .ephemeral].contains(permission)
             let pending = await center.pendingNotificationRequests()
-            let desired = Set(allowed ? plan.events.map(\.key) + dayNotices.map(\.key) : [])
+            let places = PlaceNotice.all(items, now: now)
+            let desired = Set(allowed ? plan.events.map(\.key) + dayNotices.map(\.key) + places.map(\.key) : [])
             center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { !desired.contains($0) })
             let installed = Set(pending.map(\.identifier))
             var failed: [String] = []
             if allowed {
                 for notice in dayNotices where !installed.contains(notice.key) {
                     do { try await center.add(notice.request()) } catch { failed.append(contentsOf: notice.titles) }
+                }
+                for notice in places where !installed.contains(notice.key) {
+                    do { try await center.add(notice.request()) } catch { failed.append(notice.item.title) }
                 }
                 for event in plan.events where !installed.contains(event.key) {
                     do { try await center.add(event.request()) } catch { failed.append(event.item.title) }

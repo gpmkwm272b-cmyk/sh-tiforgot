@@ -18,6 +18,8 @@ struct Reminder: Identifiable, Codable, Equatable {
     var link: URL?
     var photoID: UUID?
     var repeats: Recurrence?
+    var place: Place?
+    var onLeave: Bool?
 
     // Optional fields keep archives from earlier versions readable.
     var meetingAt: Date?
@@ -140,7 +142,7 @@ struct AlertPlan {
     static func make(_ items: [Reminder], now: Date, capacity: Int = 64) -> AlertPlan {
         var result = AlertPlan()
         var first: [Event] = []
-        for item in items where !item.done && (item.end ?? .distantFuture) > now {
+        for item in items where !item.done && item.place == nil && (item.end ?? .distantFuture) > now {
             let anchor = item.alertTime
             var next = anchor
             var repeating = false
@@ -290,4 +292,21 @@ struct QuickParse {
         title = (cleaned as String).components(separatedBy: .whitespaces).filter { !$0.isEmpty }.joined(separator: " ")
         date = result
     }
+}
+
+/// A saved spot for arrive/leave reminders.
+struct Place: Codable, Equatable, Hashable, Identifiable {
+    var id = UUID()
+    var name: String
+    var latitude: Double
+    var longitude: Double
+    var radius: Double = 150
+}
+
+/// A list of free-form notes, such as a shopping list.
+struct NoteList: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var title = ""
+    var body = ""
+    var updated = Date()
 }

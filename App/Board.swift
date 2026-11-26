@@ -13,6 +13,8 @@ final class Board: ObservableObject {
     @Published var openedItem: Reminder?
     @Published var message: String?
     @Published var notificationNote: String?
+    @Published private(set) var notes: [NoteList] = []
+    @Published var quickAction: String?
     private var worker: Task<Void, Never>?
     private var dirty = false
 
@@ -27,6 +29,8 @@ final class Board: ObservableObject {
                 return nil
             }
             calendarPrefs = try CalendarPreferences.read(); refresh()
+            notes = (try? NoteStore.read()) ?? []
+            if let action = QuickLaunch.take() { quickAction = action; tab = 0 }
         }
         catch { message = "Görevler okunamadı. Paylaşılan uygulama grubu ayarını kontrol et." }
     }
@@ -89,10 +93,17 @@ final class Board: ObservableObject {
             if [AlertAction.join, UNNotificationDefaultActionIdentifier].contains(response.actionIdentifier) { tab = 0 }
             switch response.actionIdentifier {
             case AlertAction.done: try complete(id)
-            case AlertAction.snooze:
+            case AlertAction.snooze, AlertAction.snoozeHour, AlertAction.snoozeEvening, AlertAction.snoozeMorning:
+                let until = AlertAction.snoozeDate(response.actionIdentifier) ?? Date.now.addingTimeInterval(600)
                 items = try Archive.change { all in
                     if let i = all.firstIndex(where: { $0.id == id && !$0.done }) {
-                        all[i].snoozedUntil = Date.now.addingTimeInterval(600)
+                        if all[i].place != nil && all[i].repeats == nil {
+                            // A place reminder snoozed by time becomes a timed reminder.
+                            all[i].place = nil
+                            all[i].start = until
+                            all[i].alertAt = until
+                        }
+                        all[i].snoozedUntil = until
                     }
                     return nil
                 }
@@ -157,5 +168,19 @@ final class Board: ObservableObject {
     private func syncNotifications() async {
         do { notificationNote = try await AlertPlan.synchronize() }
         catch { notificationNote = "Bildirimler planlanamadı. " + error.localizedDescription }
+    }
+}
+
+extension Board {
+    func saveNote(_ note: NoteList) {
+        var all = notes.filter { $0.id != note.id }
+        var edited = note
+        edited.updated = .now
+        all.insert(edited, at: 0)
+        do { try NoteStore.write(all); notes = all } catch { message = "Liste kaydedilemedi. " + error.localizedDescription }
+    }
+    func deleteNote(_ id: UUID) {
+        let all = notes.filter { $0.id != id }
+        do { try NoteStore.write(all); notes = all } catch { message = error.localizedDescription }
     }
 }

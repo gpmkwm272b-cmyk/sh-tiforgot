@@ -203,6 +203,38 @@ struct ForgotWidgets: WidgetBundle {
         ListWidget(horizon: .near)
         ListWidget(horizon: .later)
         LiveCard()
+        if #available(iOS 18.0, *) {
+            AddTaskControl()
+            WakeControl()
+            ListsControl()
+        }
         if #available(iOS 26.0, *) { WakeCountdown() }
+    }
+}
+
+@available(iOS 18.0, *)
+struct AddTaskControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "control.addTask") {
+            ControlWidgetButton(action: OpenAddTaskIntent()) { Label("Görev ekle", systemImage: "plus.circle.fill") }
+        }.displayName("Görev ekle").description("Shit I Forgot’ta hızlıca görev yaz.")
+    }
+}
+
+@available(iOS 18.0, *)
+struct WakeControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "control.wake") {
+            ControlWidgetButton(action: OpenWakeIntent()) { Label("Beni uyandır", systemImage: "alarm.fill") }
+        }.displayName("Beni uyandır").description("Alarm kurma ekranını açar.")
+    }
+}
+
+@available(iOS 18.0, *)
+struct ListsControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "control.lists") {
+            ControlWidgetButton(action: OpenListsIntent()) { Label("Listelerim", systemImage: "list.bullet.rectangle.fill") }
+        }.displayName("Listelerim").description("Market gibi listelerini açar.")
     }
 }
