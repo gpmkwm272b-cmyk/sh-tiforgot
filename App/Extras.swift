@@ -306,7 +306,7 @@ struct SettingsSheet: View {
 
 struct AddTaskIntent: AppIntent {
     static var title: LocalizedStringResource = "Görev ekle"
-    static var description = IntentDescription("Shit I Forgot’a yeni bir görev ekler.")
+    static var description = IntentDescription("Yeni bir görev ekler.")
     @Parameter(title: "Görev", requestValueDialog: "Neyi hatırlatayım?") var text: String
 
     @MainActor

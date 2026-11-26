@@ -69,8 +69,32 @@ def cleanup():
     print("Geçici sertifika ve profiller silindi.")
 
 
+def wait(base, version):
+    """Waits until Apple finishes checking the upload; fails the job if Apple rejects it."""
+    apps = call("GET", f"/apps?filter[bundleId]={base}")["data"]
+    app = next(a["id"] for a in apps if a["attributes"]["bundleId"] == base)
+    deadline = time.time() + 30 * 60
+    while time.time() < deadline:
+        uploads = call("GET", f"/apps/{app}/buildUploads?limit=20&sort=-uploadedDate")["data"]
+        mine = [u for u in uploads if u["attributes"]["cfBundleVersion"] == version]
+        if mine:
+            state = mine[0]["attributes"]["state"]
+            if state["state"] == "FAILED":
+                for error in state.get("errors", []):
+                    print(f"::error::Apple sürümü reddetti ({error.get('code')}): {error.get('description')}")
+                sys.exit(1)
+            if state["state"] == "COMPLETE":
+                print(f"Apple sürüm {version} için işlemeyi bitirdi.")
+                return
+            print(f"Apple işliyor: {state['state']}")
+        time.sleep(30)
+    print("::warning::Apple'ın işlemesi 30 dakikada bitmedi; TestFlight'tan kontrol et.")
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "setup":
         setup(sys.argv[2], sys.argv[3])
+    elif sys.argv[1] == "wait":
+        wait(sys.argv[2], sys.argv[3])
     else:
         cleanup()
