@@ -33,7 +33,7 @@ struct ForgotApp: App {
     var body: some Scene {
         WindowGroup {
             TabView(selection: $board.tab) {
-                BoardView().tabItem { Label("Doğrudan giriş", systemImage: "square.and.pencil") }.tag(0)
+                BoardView().tabItem { Label("Ana sayfa", systemImage: "house.fill") }.tag(0)
                 CalendarScreen().tabItem { Label("Takvim", systemImage: "calendar") }.tag(1)
             }.environmentObject(board)
                 .environment(\.calendar, TurkeyCalendar.cal)
@@ -72,6 +72,7 @@ struct BoardView: View {
     @AppStorage("tourSeen") private var toured = false
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -116,7 +117,7 @@ struct BoardView: View {
                         edit = item
                     }.labelStyle(.titleAndIcon).buttonBorderShape(.capsule).tint(.secondary)
                         .frame(maxWidth: .infinity)
-                    if let note = board.notificationNote {
+                    if let note = board.notificationNote, !Demo.enabled {
                         HStack(alignment: .top, spacing: 12) {
                             Image(systemName: "bell.badge.fill").foregroundStyle(accent).font(.title3)
                             VStack(alignment: .leading, spacing: 6) {
@@ -131,7 +132,7 @@ struct BoardView: View {
                     let isToday = { (r: Reminder) in r.start <= tick || TurkeyCalendar.cal.isDateInToday(r.eventTime) }
                     section("Bugün", timed.filter(isToday).sorted {
                         $0.important != $1.important ? $0.important : $0.eventTime < $1.eventTime
-                    }, empty: "Bugün için bir işin yok. 🎉")
+                    }, empty: "Bugün için bir işin yok. 🎉").id("today")
                     NotesSection()
                     let routines = open.filter { $0.repeats != nil && $0.horizon == .near }.sorted { $0.eventTime < $1.eventTime }
                     if !routines.isEmpty { routineSection(routines) }
@@ -170,6 +171,8 @@ struct BoardView: View {
                             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.vertical, 12)
+            }
+            .onAppear { if Demo.scene == "today" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { proxy.scrollTo("today", anchor: .top) } } }
             }
             .background(Color(.systemGroupedBackground))
             .safeAreaInset(edge: .bottom) {

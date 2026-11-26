@@ -160,8 +160,9 @@ struct CalendarScreen: View {
             ForEach(["Pzt","Sal","Çar","Per","Cum","Cmt","Paz"], id: \.self) {
                 Text($0).font(.caption.bold()).foregroundStyle(["Cmt", "Paz"].contains($0) ? Color.secondary : Color.primary)
             }
-            ForEach(0..<padding, id: \.self) { _ in Color.clear.frame(height: 84) }
-            ForEach(0..<count, id: \.self) { index in
+            // Blank cells and days need distinct ids, or the grid drops the first days of the month.
+            ForEach((0..<padding).map { -1 - $0 }, id: \.self) { _ in Color.clear.frame(height: 84) }
+            ForEach(Array(0..<count), id: \.self) { index in
                 dayCell(TurkeyCalendar.offset(first, index), number: index + 1, entries: entries)
             }
         }

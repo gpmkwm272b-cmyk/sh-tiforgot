@@ -48,7 +48,7 @@ jobs:
         run: |
           mkdir -p shots
           n=1
-          for scene in home calendar routine park wake list tour; do
+          for scene in home today calendar routine park wake tour; do
             xcrun simctl terminate "$UDID" "$BUNDLE" || true
             xcrun simctl launch "$UDID" "$BUNDLE" -screenshots -scene "$scene" -AppleLanguages "(tr)" -AppleLocale tr_TR
             sleep 6

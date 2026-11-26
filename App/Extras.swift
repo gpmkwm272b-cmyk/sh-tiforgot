@@ -508,7 +508,7 @@ struct NoteEditor: View {
             .confirmationDialog("Bu liste silinsin mi?", isPresented: $deleting) {
                 Button("Sil", role: .destructive) { board.deleteNote(note.id); dismiss() }
             }
-            .onAppear { if !note.title.isEmpty { bodyFocused = true } }
+            .onAppear { if !note.title.isEmpty && !Demo.enabled { bodyFocused = true } }
         }
     }
 }
