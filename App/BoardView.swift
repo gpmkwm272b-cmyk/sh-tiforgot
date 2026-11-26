@@ -538,7 +538,7 @@ struct Editor: View {
                         }
                         TextField("Adımlar (ör. Temizleyici → Serum → Nemlendirici)", text: Binding(get: { item.steps ?? "" }, set: { item.steps = $0.isEmpty ? nil : $0 }), axis: .vertical)
                     } header: { Text("Rutin") } footer: {
-                        Text(slots.isEmpty ? "Günde birden fazla kez mi? Saat ekle; her saat için ayrı hatırlatırım." : "Her saat için ayrı hatırlatırım. Adımlar bildirimde görünür.")
+                        Text((item.times ?? []).isEmpty ? "Günde birden fazla kez mi? Saat ekle; her saat için ayrı hatırlatırım." : "Her saat için ayrı hatırlatırım. Adımlar bildirimde görünür.")
                     }
                 }
                 Section {
