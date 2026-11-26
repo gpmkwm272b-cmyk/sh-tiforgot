@@ -679,7 +679,7 @@ enum Tour {
                  text: "Bildirime basılı tut: 10 dk, 1 saat, akşam 20.00 ya da yarın sabah. Uygulamayı açmana gerek yok."),
         TourPage(icon: "car.fill", title: "Arabam nerede?",
                  text: "Park yerini tek dokunuşla kaydet. Kat ve numara için not yaz ya da fotoğraf çek. Dönerken yürüyerek yol tarifi al."),
-        TourPage(icon: "car.side.and.exclamationmark", title: "Otomatik park kaydı",
+        TourPage(icon: "car.badge.gearshape", title: "Otomatik park kaydı",
                  text: "Arabanın Bluetooth’u ya da CarPlay’i kopunca yerini kendim kaydedebilirim. Bir kez kurman yeter:",
                  example: "Kestirmeler uygulaması → Otomasyon → +\n“Bluetooth” (ya da CarPlay) → arabanı seç\n“Bağlantı kesilince” → Hemen çalıştır\nEylem: “Park yerini kaydet”"),
         TourPage(icon: "tray.full.fill", title: "Geçmiş",
