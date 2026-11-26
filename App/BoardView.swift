@@ -86,6 +86,7 @@ struct BoardView: View {
                         tile("Günlük iş", "repeat") {
                             var item = Reminder()
                             item.repeats = .daily
+                            item.pinned = true
                             item.important = true
                             item.minutes = 30
                             let cal = TurkeyCalendar.cal
@@ -443,6 +444,13 @@ struct Editor: View {
                     if item.repeats != nil {
                         Text("Yapıldı dediğinde görev bir sonraki zamana taşınır.").font(.footnote)
                     }
+                }
+                Section {
+                    Toggle(isOn: Binding(get: { item.pinned ?? false }, set: { item.pinned = $0 })) {
+                        Label("Bildirim merkezinde sabit tut", systemImage: "pin.fill")
+                    }
+                } footer: {
+                    if item.pinned == true { Text("Saati gelince kilit ekranında ve bildirim merkezinde sabit durur, Yapıldı diyene kadar kalkmaz.") }
                 }
                 Section("Hatırlatma") {
                     Toggle("Önemli görev", isOn: $item.important)

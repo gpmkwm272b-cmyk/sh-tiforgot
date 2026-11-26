@@ -161,8 +161,21 @@ final class Board: ObservableObject {
     }
 
     private func syncCards() async {
+        let now = Date.now
+        // Always-pinned tasks: the card stays until the task is done, and comes back at its next time.
+        if ActivityAuthorizationInfo().areActivitiesEnabled {
+            let shown = Set(Activity<TaskCard>.activities.map(\.attributes.id))
+            for item in items where item.pinned == true && item.active(at: now) && !shown.contains(item.id) {
+                let content = ActivityContent(state: TaskCard.ContentState(title: item.title, start: item.eventTime), staleDate: item.end)
+                _ = try? Activity.request(attributes: TaskCard(id: item.id), content: content, pushType: nil)
+            }
+        }
         for card in Activity<TaskCard>.activities {
-            if let item = items.first(where: { $0.id == card.attributes.id && !$0.done && ($0.end ?? .distantFuture) > .now }) {
+            if let item = items.first(where: { $0.id == card.attributes.id }), item.pinned == true, item.start > now {
+                await card.end(nil, dismissalPolicy: .immediate)
+                continue
+            }
+            if let item = items.first(where: { $0.id == card.attributes.id && !$0.done && ($0.end ?? .distantFuture) > now }) {
                 let state = TaskCard.ContentState(title: item.title, start: item.eventTime)
                 if card.content.state != state || card.content.staleDate != item.end {
                     await card.update(ActivityContent(state: state, staleDate: item.end))

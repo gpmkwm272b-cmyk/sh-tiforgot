@@ -20,6 +20,7 @@ struct Reminder: Identifiable, Codable, Equatable {
     var repeats: Recurrence?
     var place: Place?
     var onLeave: Bool?
+    var pinned: Bool?
 
     // Optional fields keep archives from earlier versions readable.
     var meetingAt: Date?
