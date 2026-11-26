@@ -105,7 +105,7 @@ struct BoardView: View {
                             invitation = nil; pendingPhoto = nil
                             edit = draft
                         }
-                        tile("Son tarih", "hourglass") { newDeadline = Deadline(due: defaultDue()) }
+                        tile("Deadline", "hourglass") { newDeadline = Deadline(due: defaultDue()) }
                         PhotosPicker(selection: $photoPick, matching: .images) {
                             tileLabel(reading ? "Okunuyor…" : "Fotoğraftan", "text.viewfinder")
                         }.buttonStyle(.plain)

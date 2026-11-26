@@ -61,7 +61,7 @@ struct CalendarScreen: View {
                             RoundedRectangle(cornerRadius: 2).fill(Color.red).frame(width: 4, height: 34)
                             VStack(alignment: .leading) {
                                 Text("⏳ " + deadline.title).font(.headline)
-                                Text("Son tarih").font(.caption).foregroundStyle(.secondary)
+                                Text("Deadline").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Text(deadline.due, style: .time).foregroundStyle(.secondary)

@@ -682,8 +682,8 @@ enum Tour {
                  text: "“İşten çıkınca yemeğini al” gibi. Saat yerine bir yere varınca ya da ayrılınca hatırlatırım."),
         TourPage(icon: "list.bullet.rectangle.fill", title: "Listeler",
                  text: "Market, hediye fikirleri, okunacaklar… Serbestçe yaz, basınca açılsın. İstersen bir saatte ya da markete varınca listeyi bildirimle gösteririm."),
-        TourPage(icon: "hourglass", title: "Son tarihler",
-                 text: "Proje, teslim, başvuru… Son tarihi gir, adımlara böl. Kaç gün kaldığını gösteririm; 1 hafta, 3 gün ve 1 gün önce hatırlatırım."),
+        TourPage(icon: "hourglass", title: "Deadline'lar",
+                 text: "Proje, teslim, başvuru… Deadline'ı gir, adımlara böl. Kaç gün kaldığını gösteririm; 1 hafta, 3 gün ve 1 gün önce hatırlatırım."),
         TourPage(icon: "clock.arrow.circlepath", title: "Ertele, uğraşma",
                  text: "Bildirime basılı tut: 10 dk, 1 saat, akşam 20.00 ya da yarın sabah. Uygulamayı açmana gerek yok."),
         TourPage(icon: "car.fill", title: "Arabam nerede?",
@@ -1105,10 +1105,10 @@ struct DeadlinesSection: View {
         if !open.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("Son tarihler").font(.title3.bold())
+                    Text("Deadline'lar").font(.title3.bold())
                     Spacer()
                     Button { editing = Deadline(due: defaultDue()) } label: { Image(systemName: "plus.circle.fill").font(.title3) }
-                        .accessibilityLabel("Yeni son tarih")
+                        .accessibilityLabel("Yeni deadline")
                 }
                 ForEach(open) { deadline in
                     Button { editing = deadline } label: { DeadlineCard(deadline: deadline) }
@@ -1175,7 +1175,7 @@ struct DeadlineEditor: View {
             Form {
                 Section {
                     TextField("Ne için? (ör. Tez teslimi)", text: $deadline.title)
-                    DatePicker("Son tarih", selection: $deadline.due)
+                    DatePicker("Deadline", selection: $deadline.due)
                 } footer: {
                     Text("1 hafta, 3 gün ve 1 gün önce, bir de günün sabahı hatırlatırım.")
                 }
@@ -1226,7 +1226,7 @@ struct DeadlineEditor: View {
                     }
                 }
             }
-            .navigationTitle(isNew ? "Yeni son tarih" : "Son tarih").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(isNew ? "Yeni deadline" : "Deadline").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -1238,7 +1238,7 @@ struct DeadlineEditor: View {
                     }.disabled(deadline.title.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            .confirmationDialog("Bu son tarih silinsin mi?", isPresented: $deleting) {
+            .confirmationDialog("Bu deadline silinsin mi?", isPresented: $deleting) {
                 Button("Sil", role: .destructive) { board.deleteDeadline(deadline.id); dismiss() }
             }
         }
