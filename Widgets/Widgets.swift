@@ -37,32 +37,96 @@ struct ListWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "list." + horizon.rawValue, provider: Provider(horizon: horizon)) { entry in
             ListFace(entry: entry, horizon: horizon)
-                .containerBackground(.fill.tertiary, for: .widget)
+                .containerBackground(for: .widget) { Color(.systemBackground) }
         }.configurationDisplayName(horizon.title)
             .description("Etkin görevlerini bir bakışta gör.")
-            .supportedFamilies([.accessoryRectangular, .systemMedium])
+            .supportedFamilies([.accessoryRectangular, .systemSmall, .systemMedium, .systemLarge])
     }
 }
+
+private let wAccent = Color(red: 1.0, green: 0.80, blue: 0.20)
 
 struct ListFace: View {
     @Environment(\.widgetFamily) var family
     let entry: ListEntry
     let horizon: Horizon
+    private var limit: Int {
+        switch family {
+        case .accessoryRectangular: 2
+        case .systemSmall: 3
+        case .systemLarge: 9
+        default: 4
+        }
+    }
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text(horizon.title).font(.headline)
-                Spacer()
-                if !entry.loadFailed { Text("\(entry.items.count)").font(.caption.monospacedDigit()) }
-            }
-            if entry.loadFailed { Label("Görevler yüklenemedi", systemImage: "arrow.clockwise").font(.caption) }
-            else if entry.items.isEmpty { Text("Etkin görev yok").font(.caption) }
-            ForEach(entry.items.prefix(family == .accessoryRectangular ? 2 : 4)) { item in
-                Label(item.title, systemImage: item.important ? "bell.fill" : "circle").font(.caption).lineLimit(1)
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading)
+        if family == .accessoryRectangular {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(horizon.title).font(.headline).widgetAccentable()
+                if entry.items.isEmpty { Text("Etkin görev yok").font(.caption) }
+                ForEach(entry.items.prefix(limit)) { item in
+                    Text("• " + item.title).font(.caption).lineLimit(1)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Image(systemName: horizon == .near ? "bolt.fill" : "calendar")
+                        .font(.caption.bold()).foregroundStyle(.black)
+                        .frame(width: 22, height: 22).background(wAccent, in: RoundedRectangle(cornerRadius: 6))
+                    Text(horizon.title).font(.subheadline.bold()).lineLimit(1)
+                    Spacer()
+                    if !entry.loadFailed {
+                        Text("\(entry.items.count)").font(.caption.bold().monospacedDigit())
+                            .padding(.horizontal, 7).padding(.vertical, 2).background(.quaternary, in: Capsule())
+                    }
+                }
+                if entry.loadFailed { Label("Görevler yüklenemedi", systemImage: "arrow.clockwise").font(.caption) }
+                else if entry.items.isEmpty {
+                    Spacer()
+                    Text("Her şey yolunda ✨").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                }
+                ForEach(entry.items.prefix(limit)) { item in
+                    HStack(spacing: 6) {
+                        Image(systemName: "circle").font(.caption.bold()).foregroundStyle(item.important ? wAccent : Color.secondary)
+                        Text(item.title).font(.caption.weight(.medium)).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if family != .systemSmall {
+                            Text(item.eventTime, style: .time).font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
+
+#if canImport(AlarmKit)
+import AlarmKit
+
+@available(iOS 26.0, *)
+struct WakeCountdown: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: AlarmAttributes<WakeMeta>.self) { _ in
+            HStack(spacing: 12) {
+                Image(systemName: "alarm.fill").font(.title2).foregroundStyle(wAccent)
+                VStack(alignment: .leading) {
+                    Text("Alarm ertelendi").font(.headline)
+                    Text("10 dakika sonra tekrar çalacak").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }.padding()
+        } dynamicIsland: { _ in
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.center) { Label("Alarm ertelendi", systemImage: "alarm.fill") }
+            } compactLeading: { Image(systemName: "alarm.fill").foregroundStyle(wAccent) }
+            compactTrailing: { Image(systemName: "zzz") }
+            minimal: { Image(systemName: "alarm.fill").foregroundStyle(wAccent) }
+        }
+    }
+}
+#endif
 
 struct LiveCard: Widget {
     var body: some WidgetConfiguration {
@@ -104,5 +168,6 @@ struct ForgotWidgets: WidgetBundle {
         ListWidget(horizon: .near)
         ListWidget(horizon: .later)
         LiveCard()
+        if #available(iOS 26.0, *) { WakeCountdown() }
     }
 }

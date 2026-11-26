@@ -55,6 +55,7 @@ struct BoardView: View {
     @State private var quickTitle = ""
     @FocusState private var quickFocused: Bool
     @State private var showWake = false
+    @State private var showSettings = false
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -130,6 +131,8 @@ struct BoardView: View {
                 }
             }
             .sheet(isPresented: $showWake) { WakeSheet() }
+            .sheet(isPresented: $showSettings) { SettingsSheet() }
+            .toolbar { Button { showSettings = true } label: { Image(systemName: "gearshape.fill").foregroundStyle(.secondary) }.accessibilityLabel("Ayarlar") }
             .sheet(item: $newAnnual) { AnnualEditor(day: $0) }
             .sheet(item: $edit) { item in
                 if item.meeting == true {
@@ -158,6 +161,7 @@ struct BoardView: View {
     }
 
     var quickEntry: some View {
+        VStack(alignment: .leading, spacing: 6) {
         HStack(spacing: 10) {
             Image(systemName: "pencil").foregroundStyle(.secondary)
             TextField("Neyi hatırlamak istiyorsun?", text: $quickTitle)
@@ -171,14 +175,31 @@ struct BoardView: View {
         }.padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
             .shadow(color: .black.opacity(0.06), radius: 10, y: 4)
+            let parsed = QuickParse(quickTitle)
+            if let date = parsed.date, !parsed.title.isEmpty {
+                Label { Text(date, format: .dateTime.weekday(.wide).day().month().hour().minute()) + Text(" · " + parsed.title) }
+                    icon: { Image(systemName: "clock.fill").foregroundStyle(accent) }
+                    .font(.footnote).foregroundStyle(.secondary).padding(.leading, 16)
+            } else if quickTitle.isEmpty {
+                Text("Örnek: “yarın 15.00 dişçi” ya da “30 dk sonra çamaşır”")
+                    .font(.footnote).foregroundStyle(.tertiary).padding(.leading, 16)
+            }
+        }
     }
 
-    // Opens the full editor so the time can be chosen, prefilled with what was typed.
+    // A recognised time saves straight away; otherwise the editor opens to pick one.
     func openQuick() {
+        let parsed = QuickParse(quickTitle.trimmingCharacters(in: .whitespacesAndNewlines))
         var item = Reminder()
-        item.title = quickTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        item.start = .now.addingTimeInterval(3600)
+        item.title = parsed.title
+        guard !item.title.isEmpty || parsed.date == nil else { return }
         quickTitle = ""; quickFocused = false
+        if let date = parsed.date, !item.title.isEmpty {
+            item.start = date
+            do { try board.save(item) } catch { board.message = error.localizedDescription }
+            return
+        }
+        item.start = .now.addingTimeInterval(3600)
         invitation = nil
         edit = item
     }
@@ -296,6 +317,15 @@ struct Editor: View {
                         if until <= max(item.start, .now) { Text("Gelecekte, başlangıçtan sonra bir bitiş seç.").font(.footnote) }
                     } else { Text("Yapıldı olarak işaretleyene kadar listede kalır.").font(.footnote) }
                 }
+                Section("Tekrar") {
+                    Picker("Tekrarla", selection: $item.repeats) {
+                        Text("Tekrarlama").tag(Recurrence?.none)
+                        ForEach(Recurrence.allCases, id: \.self) { Text($0.title).tag(Recurrence?.some($0)) }
+                    }
+                    if item.repeats != nil {
+                        Text("Yapıldı dediğinde görev bir sonraki zamana taşınır.").font(.footnote)
+                    }
+                }
                 Section("Hatırlatma") {
                     Toggle("Önemli görev", isOn: $item.important)
                     if item.important {
@@ -320,124 +350,3 @@ struct Editor: View {
     }
 }
 
-#if canImport(AlarmKit)
-@available(iOS 26.0, *)
-struct WakeMeta: AlarmMetadata {}
-#endif
-
-enum Wake {
-    struct Entry: Codable, Identifiable { var id: UUID; var date: Date }
-    private static let key = "wakeAlarms"
-
-    static func list() -> [Entry] {
-        guard let data = UserDefaults.standard.data(forKey: key),
-              let all = try? JSONDecoder().decode([Entry].self, from: data) else { return [] }
-        return all.filter { $0.date > .now }.sorted { $0.date < $1.date }
-    }
-    private static func store(_ entries: [Entry]) {
-        UserDefaults.standard.set(try? JSONEncoder().encode(entries), forKey: key)
-    }
-
-    static func schedule(_ date: Date) async throws {
-        let id = UUID()
-        #if canImport(AlarmKit)
-        if #available(iOS 26.0, *) {
-            let manager = AlarmManager.shared
-            if manager.authorizationState == .notDetermined { _ = try await manager.requestAuthorization() }
-            guard manager.authorizationState == .authorized else {
-                throw NSError(domain: "Wake", code: 1, userInfo: [NSLocalizedDescriptionKey: "Alarm izni kapalı. Ayarlar > sh.tiforgot bölümünden alarm iznini aç."])
-            }
-            let alert = AlarmPresentation.Alert(title: "Uyan!", stopButton: AlarmButton(text: "Durdur", textColor: .black, systemImageName: "stop.fill"))
-            let attributes = AlarmAttributes<WakeMeta>(presentation: AlarmPresentation(alert: alert), tintColor: accent)
-            _ = try await manager.schedule(id: id, configuration: .alarm(schedule: .fixed(date), attributes: attributes))
-            store(list() + [Entry(id: id, date: date)])
-            return
-        }
-        #endif
-        let content = UNMutableNotificationContent()
-        content.title = "Uyan!"
-        content.body = "sh.tiforgot alarmı"
-        content.sound = .default
-        let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
-        try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "wake|" + id.uuidString, content: content,
-            trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
-        store(list() + [Entry(id: id, date: date)])
-    }
-
-    static func cancel(_ id: UUID) {
-        #if canImport(AlarmKit)
-        if #available(iOS 26.0, *) { try? AlarmManager.shared.cancel(id: id) }
-        #endif
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["wake|" + id.uuidString])
-        store(list().filter { $0.id != id })
-    }
-}
-
-struct WakeSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var mode = 0
-    @State private var time = Calendar.current.date(bySettingHour: 7, minute: 0, second: 0, of: .now) ?? .now
-    @State private var hours = 0
-    @State private var minutes = 30
-    @State private var alarms = Wake.list()
-    @State private var error: String?
-
-    private var target: Date {
-        if mode == 1 { return .now.addingTimeInterval(Double(hours * 3600 + minutes * 60)) }
-        let cal = Calendar.current
-        let parts = cal.dateComponents([.hour, .minute], from: time)
-        return cal.nextDate(after: .now, matching: parts, matchingPolicy: .nextTime) ?? time
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Picker("Nasıl", selection: $mode) {
-                        Text("Saatte").tag(0)
-                        Text("Süre sonra").tag(1)
-                    }.pickerStyle(.segmented)
-                    if mode == 0 {
-                        DatePicker("Saat", selection: $time, displayedComponents: .hourAndMinute)
-                            .datePickerStyle(.wheel).labelsHidden().frame(maxWidth: .infinity)
-                    } else {
-                        HStack(spacing: 0) {
-                            Picker("Saat", selection: $hours) { ForEach(0..<24) { Text("\($0) sa").tag($0) } }.pickerStyle(.wheel)
-                            Picker("Dakika", selection: $minutes) { ForEach(0..<60) { Text("\($0) dk").tag($0) } }.pickerStyle(.wheel)
-                        }.frame(height: 160)
-                    }
-                } footer: {
-                    Text(Calendar.current.isDateInToday(target) ? "Bugün " : "Yarın ") + Text(target, format: .dateTime.hour().minute()) + Text(" çalacak.")
-                }
-                Section {
-                    Button {
-                        Task {
-                            do { try await Wake.schedule(target); alarms = Wake.list(); dismiss() }
-                            catch { self.error = error.localizedDescription }
-                        }
-                    } label: {
-                        Label("Alarmı kur", systemImage: "alarm.fill").font(.headline).foregroundStyle(.black)
-                            .frame(maxWidth: .infinity).padding(.vertical, 6)
-                    }.listRowBackground(accent)
-                        .disabled(mode == 1 && hours == 0 && minutes == 0)
-                    if let error { Text(error).foregroundStyle(.red).font(.footnote) }
-                }
-                if !alarms.isEmpty {
-                    Section("Kurulu alarmlar") {
-                        ForEach(alarms) { entry in
-                            HStack {
-                                Image(systemName: "alarm").foregroundStyle(accent)
-                                Text(entry.date, format: .dateTime.weekday(.abbreviated).hour().minute())
-                                Spacer()
-                                Button("Sil", role: .destructive) { Wake.cancel(entry.id); alarms = Wake.list() }
-                                    .buttonStyle(.borderless)
-                            }
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Beni uyandır").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Kapat") { dismiss() } } }
-        }
-    }
-}

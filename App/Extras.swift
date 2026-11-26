@@ -1,0 +1,357 @@
+import SwiftUI
+import UserNotifications
+import UniformTypeIdentifiers
+import AppIntents
+import EventKit
+import WidgetKit
+#if canImport(AlarmKit)
+import AlarmKit
+#endif
+
+// MARK: - Wake-up alarms
+
+enum Wake {
+    struct Entry: Codable, Identifiable, Equatable {
+        var id = UUID()
+        var hour = 7
+        var minute = 0
+        /// Calendar weekdays (1 = Sunday … 7 = Saturday). Empty means a one-off alarm.
+        var days: [Int] = []
+        var date: Date?
+
+        var summary: String {
+            if days.isEmpty { return "Bir kez" }
+            let set = Set(days)
+            if set == [2, 3, 4, 5, 6] { return "Hafta içi" }
+            if set == [1, 7] { return "Hafta sonu" }
+            if set.count == 7 { return "Her gün" }
+            let names = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"]
+            return days.sorted { ($0 + 5) % 7 < ($1 + 5) % 7 }.map { names[$0 - 1] }.joined(separator: " ")
+        }
+    }
+
+    private static let key = "wakeAlarms"
+
+    static func list() -> [Entry] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let all = try? JSONDecoder().decode([Entry].self, from: data) else { return [] }
+        return all.filter { !$0.days.isEmpty || ($0.date ?? .distantPast) > .now }
+            .sorted { ($0.hour, $0.minute) < ($1.hour, $1.minute) }
+    }
+    private static func store(_ entries: [Entry]) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(entries), forKey: key)
+    }
+
+    static func schedule(_ entry: Entry) async throws {
+        #if canImport(AlarmKit)
+        if #available(iOS 26.0, *) {
+            let manager = AlarmManager.shared
+            if manager.authorizationState == .notDetermined { _ = try await manager.requestAuthorization() }
+            guard manager.authorizationState == .authorized else {
+                throw NSError(domain: "Wake", code: 1, userInfo: [NSLocalizedDescriptionKey: "Alarm izni kapalı. Ayarlar > Shit I Forgot bölümünden alarm iznini aç."])
+            }
+            let schedule: Alarm.Schedule
+            if let date = entry.date, entry.days.isEmpty {
+                schedule = .fixed(date)
+            } else {
+                let all: [Locale.Weekday] = [.sunday, .monday, .tuesday, .wednesday, .thursday, .friday, .saturday]
+                schedule = .relative(.init(time: .init(hour: entry.hour, minute: entry.minute),
+                                           repeats: .weekly(entry.days.sorted().map { all[$0 - 1] })))
+            }
+            let alert = AlarmPresentation.Alert(
+                title: "Uyan!",
+                stopButton: AlarmButton(text: "Durdur", textColor: .black, systemImageName: "stop.fill"),
+                secondaryButton: AlarmButton(text: "10 dk ertele", textColor: .black, systemImageName: "zzz"),
+                secondaryButtonBehavior: .countdown)
+            let presentation = AlarmPresentation(alert: alert, countdown: AlarmPresentation.Countdown(title: "Alarm ertelendi"))
+            let attributes = AlarmAttributes<WakeMeta>(presentation: presentation, metadata: WakeMeta(), tintColor: accent)
+            let configuration = AlarmManager.AlarmConfiguration<WakeMeta>(
+                countdownDuration: Alarm.CountdownDuration(preAlert: nil, postAlert: 600),
+                schedule: schedule, attributes: attributes)
+            _ = try await manager.schedule(id: entry.id, configuration: configuration)
+            store(list() + [entry])
+            return
+        }
+        #endif
+        let content = UNMutableNotificationContent()
+        content.title = "Uyan!"
+        content.body = "Shit I Forgot alarmı"
+        content.sound = .default
+        let center = UNUserNotificationCenter.current()
+        if entry.days.isEmpty, let date = entry.date {
+            let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+            try await center.add(UNNotificationRequest(identifier: "wake|\(entry.id.uuidString)|0", content: content,
+                trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
+        } else {
+            for day in entry.days {
+                let parts = DateComponents(hour: entry.hour, minute: entry.minute, weekday: day)
+                try await center.add(UNNotificationRequest(identifier: "wake|\(entry.id.uuidString)|\(day)", content: content,
+                    trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: true)))
+            }
+        }
+        store(list() + [entry])
+    }
+
+    static func cancel(_ entry: Entry) {
+        #if canImport(AlarmKit)
+        if #available(iOS 26.0, *) { try? AlarmManager.shared.cancel(id: entry.id) }
+        #endif
+        UNUserNotificationCenter.current().removePendingNotificationRequests(
+            withIdentifiers: (0...7).map { "wake|\(entry.id.uuidString)|\($0)" })
+        store(list().filter { $0.id != entry.id })
+    }
+}
+
+struct WakeSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var mode = 0
+    @State private var time = Calendar.current.date(bySettingHour: 7, minute: 0, second: 0, of: .now) ?? .now
+    @State private var hours = 0
+    @State private var minutes = 30
+    @State private var days: Set<Int> = []
+    @State private var alarms = Wake.list()
+    @State private var error: String?
+    private let weekOrder = [2, 3, 4, 5, 6, 7, 1]
+    private let letters = [1: "P", 2: "P", 3: "S", 4: "Ç", 5: "P", 6: "C", 7: "C"]
+
+    private var target: Date {
+        if mode == 1 { return .now.addingTimeInterval(Double(hours * 3600 + minutes * 60)) }
+        let cal = Calendar.current
+        return cal.nextDate(after: .now, matching: cal.dateComponents([.hour, .minute], from: time), matchingPolicy: .nextTime) ?? time
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Nasıl", selection: $mode) {
+                        Text("Saatte").tag(0)
+                        Text("Süre sonra").tag(1)
+                    }.pickerStyle(.segmented)
+                    if mode == 0 {
+                        DatePicker("Saat", selection: $time, displayedComponents: .hourAndMinute)
+                            .datePickerStyle(.wheel).labelsHidden().frame(maxWidth: .infinity)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Tekrar").font(.subheadline.bold())
+                            HStack(spacing: 6) {
+                                ForEach(weekOrder, id: \.self) { day in
+                                    let on = days.contains(day)
+                                    Button { if on { days.remove(day) } else { days.insert(day) } } label: {
+                                        Text(letters[day]!).font(.subheadline.bold())
+                                            .frame(maxWidth: .infinity, minHeight: 38)
+                                            .foregroundStyle(on ? Color.black : Color.primary)
+                                            .background(on ? accent : Color(.tertiarySystemFill), in: Circle())
+                                    }.buttonStyle(.plain)
+                                }
+                            }
+                            HStack {
+                                Button("Hafta içi") { days = [2, 3, 4, 5, 6] }
+                                Button("Her gün") { days = Set(1...7) }
+                                Button("Bir kez") { days = [] }
+                            }.font(.footnote.bold()).buttonStyle(.borderless)
+                        }
+                    } else {
+                        HStack(spacing: 0) {
+                            Picker("Saat", selection: $hours) { ForEach(0..<24) { Text("\($0) sa").tag($0) } }.pickerStyle(.wheel)
+                            Picker("Dakika", selection: $minutes) { ForEach(0..<60) { Text("\($0) dk").tag($0) } }.pickerStyle(.wheel)
+                        }.frame(height: 160)
+                    }
+                } footer: {
+                    if mode == 0 && !days.isEmpty {
+                        Text("Seçtiğin günlerde ") + Text(time, format: .dateTime.hour().minute()) + Text(" çalacak.")
+                    } else {
+                        Text(Calendar.current.isDateInToday(target) ? "Bugün " : "Yarın ") + Text(target, format: .dateTime.hour().minute()) + Text(" çalacak. Çalarken 10 dk erteleyebilirsin.")
+                    }
+                }
+                Section {
+                    Button {
+                        Task {
+                            var entry = Wake.Entry()
+                            let parts = Calendar.current.dateComponents([.hour, .minute], from: mode == 0 ? time : target)
+                            entry.hour = parts.hour ?? 7
+                            entry.minute = parts.minute ?? 0
+                            entry.days = mode == 0 ? Array(days) : []
+                            if entry.days.isEmpty { entry.date = target }
+                            do { try await Wake.schedule(entry); alarms = Wake.list(); dismiss() }
+                            catch { self.error = error.localizedDescription }
+                        }
+                    } label: {
+                        Label("Alarmı kur", systemImage: "alarm.fill").font(.headline).foregroundStyle(.black)
+                            .frame(maxWidth: .infinity).padding(.vertical, 6)
+                    }.listRowBackground(accent)
+                        .disabled(mode == 1 && hours == 0 && minutes == 0)
+                    if let error { Text(error).foregroundStyle(.red).font(.footnote) }
+                }
+                if !alarms.isEmpty {
+                    Section("Kurulu alarmlar") {
+                        ForEach(alarms) { entry in
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(String(format: "%02d.%02d", entry.hour, entry.minute)).font(.title2.bold().monospacedDigit())
+                                    Text(entry.summary).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("Sil", role: .destructive) { Wake.cancel(entry); alarms = Wake.list() }
+                                    .buttonStyle(.borderless)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Beni uyandır").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Kapat") { dismiss() } } }
+        }
+    }
+}
+
+// MARK: - Backup
+
+struct BackupFile: Codable {
+    var version = 1
+    var created = Date()
+    var items: [Reminder]
+    var calendar: CalendarPreferences
+}
+
+struct BackupDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    var data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        self.data = data
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+
+    static func current() throws -> BackupDocument {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return BackupDocument(data: try encoder.encode(BackupFile(items: try Archive.read(), calendar: try CalendarPreferences.read())))
+    }
+
+    static func restore(from url: URL) throws -> Int {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let backup = try decoder.decode(BackupFile.self, from: Data(contentsOf: url))
+        try Archive.change { items in
+            let known = Set(items.map(\.id))
+            items += backup.items.filter { !known.contains($0.id) }
+            return nil
+        }
+        var prefs = try CalendarPreferences.read()
+        let known = Set(prefs.annual.map(\.id))
+        prefs.annual += backup.calendar.annual.filter { !known.contains($0.id) }
+        prefs.overrides.merge(backup.calendar.overrides) { current, _ in current }
+        try prefs.save()
+        return backup.items.count + backup.calendar.annual.count
+    }
+}
+
+struct SettingsSheet: View {
+    @EnvironmentObject private var board: Board
+    @Environment(\.dismiss) private var dismiss
+    @State private var exporting = false
+    @State private var importing = false
+    @State private var document: BackupDocument?
+    @State private var note: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Button {
+                        do { document = try BackupDocument.current(); exporting = true }
+                        catch { note = "Yedek hazırlanamadı. " + error.localizedDescription }
+                    } label: { Label("Yedek al", systemImage: "square.and.arrow.up") }
+                    Button { importing = true } label: { Label("Yedeği geri yükle", systemImage: "square.and.arrow.down") }
+                } header: { Text("Yedekleme") } footer: {
+                    Text("Görevlerin ve yıllık günlerin tek bir dosyaya kaydedilir. Dosyayı iCloud Drive’a koyarsan uygulamayı silsen bile geri yükleyebilirsin. Geri yükleme mevcut kayıtları silmez, eksikleri ekler.")
+                }
+                if let note { Text(note).font(.footnote) }
+                Section {
+                    Text("Siri’ye “Shit I Forgot görev ekle” de, sonra görevi söyle. “yarın 15.00 dişçi” gibi saatli de söyleyebilirsin.")
+                        .font(.footnote)
+                } header: { Text("Siri") }
+            }
+            .navigationTitle("Ayarlar").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Kapat") { dismiss() } }
+            .fileExporter(isPresented: $exporting, document: document, contentType: .json,
+                          defaultFilename: "ShitIForgot-yedek-" + Date.now.formatted(.iso8601.year().month().day())) { result in
+                if case .success = result { note = "Yedek kaydedildi." }
+            }
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+                do {
+                    let count = try BackupDocument.restore(from: result.get())
+                    board.load()
+                    note = "Yedek yüklendi (\(count) kayıt)."
+                } catch { note = "Yedek okunamadı. " + error.localizedDescription }
+            }
+        }
+    }
+}
+
+// MARK: - Siri
+
+struct AddTaskIntent: AppIntent {
+    static var title: LocalizedStringResource = "Görev ekle"
+    static var description = IntentDescription("Shit I Forgot’a yeni bir görev ekler.")
+    @Parameter(title: "Görev", requestValueDialog: "Neyi hatırlatayım?") var text: String
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let parsed = QuickParse(text)
+        var item = Reminder()
+        item.title = parsed.title.isEmpty ? text : parsed.title
+        item.start = parsed.date ?? .now
+        try Board.shared.save(item)
+        await Board.shared.settle()
+        if let date = parsed.date {
+            return .result(dialog: "\(item.title) eklendi, \(date.formatted(.dateTime.weekday(.wide).hour().minute())) hatırlatırım.")
+        }
+        return .result(dialog: "\(item.title) eklendi.")
+    }
+}
+
+struct ForgotShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: AddTaskIntent(), phrases: [
+            "\(.applicationName) görev ekle",
+            "\(.applicationName) hatırlat",
+            "\(.applicationName) ile hatırlat"
+        ], shortTitle: "Görev ekle", systemImageName: "plus.circle.fill")
+    }
+}
+
+// MARK: - iPhone calendar
+
+@MainActor
+final class PhoneCalendar: ObservableObject {
+    static let shared = PhoneCalendar()
+    private let store = EKEventStore()
+    @Published private(set) var events: [EKEvent] = []
+    @Published private(set) var allowed = EKEventStore.authorizationStatus(for: .event) == .fullAccess
+
+    func enable() async -> Bool {
+        do { allowed = try await store.requestFullAccessToEvents() } catch { allowed = false }
+        return allowed
+    }
+
+    func load(year: Int) {
+        guard allowed else { events = []; return }
+        let cal = TurkeyCalendar.cal
+        let start = TurkeyCalendar.date(year, 1, 1)
+        let end = cal.date(byAdding: .year, value: 1, to: start)!
+        events = store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: nil))
+            .sorted { $0.startDate < $1.startDate }
+    }
+
+    func events(on day: Date) -> [EKEvent] {
+        let cal = TurkeyCalendar.cal
+        let start = cal.startOfDay(for: day)
+        let end = cal.date(byAdding: .day, value: 1, to: start)!
+        return events.filter { $0.startDate < end && $0.endDate > start }
+    }
+}

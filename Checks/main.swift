@@ -84,3 +84,19 @@ precondition(days2027.first { $0.title == "Anneler Günü" }?.date == TurkeyCale
 precondition(days2027.first { $0.title == "Ramazan Bayramı · 1. gün" }?.date == TurkeyCalendar.date(2027, 3, 9))
 precondition(days2027.first { $0.title == "Kurban Bayramı arifesi" }?.kind.hasPrefix("Yarım gün") == true)
 print("Takvim görünürlüğü, paylaşım tercihleri, yıllık günler ve bir gün önceki uyarı doğrulandı.")
+
+let base = TurkeyCalendar.cal.date(from: DateComponents(year: 2027, month: 3, day: 10, hour: 12))!
+let q1 = QuickParse("yarın 15.00 dişçi", now: base)
+precondition(q1.title == "dişçi" && calendar.component(.day, from: q1.date!) == 11 && calendar.component(.hour, from: q1.date!) == 15)
+let q2 = QuickParse("30 dk sonra çamaşır", now: base)
+precondition(q2.title == "çamaşır" && q2.date == base.addingTimeInterval(1800))
+let q3 = QuickParse("Annemi ara saat 9'da", now: base)
+precondition(q3.title == "Annemi ara" && calendar.component(.day, from: q3.date!) == 11 && calendar.component(.hour, from: q3.date!) == 9)
+let q4 = QuickParse("süt al", now: base)
+precondition(q4.title == "süt al" && q4.date == nil)
+let q5 = QuickParse("cuma 9:30 toplantı", now: base)
+precondition(q5.title == "toplantı" && calendar.component(.weekday, from: q5.date!) == 6 && calendar.component(.minute, from: q5.date!) == 30)
+var daily = Reminder(); daily.title = "İlaç"; daily.start = base.addingTimeInterval(-3600); daily.repeats = .daily
+let nextDaily = daily.advanced(after: base)!
+precondition(nextDaily.start == daily.start.addingTimeInterval(86_400) && !nextDaily.done)
+print("Hızlı yazım ve tekrarlayan görevler doğrulandı.")
