@@ -1007,3 +1007,61 @@ struct ParkCard: View {
         }.buttonStyle(.plain)
     }
 }
+
+// MARK: - Screenshot demo (only when launched with -screenshots)
+
+enum Demo {
+    static var enabled: Bool { ProcessInfo.processInfo.arguments.contains("-screenshots") }
+    static var scene: String? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-scene"), i + 1 < args.count else { return nil }
+        return args[i + 1]
+    }
+
+    static func seed() {
+        guard enabled else { return }
+        UserDefaults.standard.set(true, forKey: "tourSeen")
+        let cal = TurkeyCalendar.cal
+        let now = Date.now
+        let today = cal.startOfDay(for: now)
+        func at(_ dayOffset: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+            cal.date(bySettingHour: hour, minute: minute, second: 0, of: cal.date(byAdding: .day, value: dayOffset, to: today)!)!
+        }
+        var items: [Reminder] = []
+        var dentist = Reminder(); dentist.title = "Dişçi randevusu"; dentist.start = now.addingTimeInterval(-600); dentist.important = true; dentist.minutes = 30
+        items.append(dentist)
+        var meeting = Reminder(); meeting.title = "Tasarım toplantısı"; meeting.meeting = true
+        meeting.meetingAt = at(0, 15); meeting.start = today; meeting.alertAt = at(0, 14, 30)
+        meeting.link = URL(string: "https://zoom.us/j/123456789")
+        items.append(meeting)
+        var skin = Reminder(); skin.title = "Cilt bakımı"; skin.repeats = .daily; skin.kind = .skin; skin.pinned = true
+        skin.times = [8 * 60, 22 * 60]; skin.start = at(0, 22); skin.steps = "Temizleyici → Serum → Nemlendirici"
+        skin.doneLog = (1...6).map { at(-$0, 22) }
+        items.append(skin)
+        var protein = Reminder(); protein.title = "Protein tozu"; protein.repeats = .daily; protein.kind = .sport; protein.start = at(0, 18)
+        protein.important = true; protein.doneLog = [1, 2, 3, 5].map { at(-$0, 18) }
+        items.append(protein)
+        var retinoid = Reminder(); retinoid.title = "Retinoid krem"; retinoid.repeats = .everyDays; retinoid.repeatDays = 2; retinoid.kind = .medicine
+        retinoid.start = at(1, 22); retinoid.doneLog = [1, 3, 5].map { at(-$0, 22) }
+        items.append(retinoid)
+        var food = Reminder(); food.title = "Yemeğini al"; food.start = now.addingTimeInterval(-3600)
+        food.place = Place(name: "İş", latitude: 41.0766, longitude: 29.0129); food.onLeave = true
+        items.append(food)
+        var mom = Reminder(); mom.title = "Annemi ara"; mom.start = at(1, 19); items.append(mom)
+        var bill = Reminder(); bill.title = "Elektrik faturasını öde"; bill.start = at(3, 10); items.append(bill)
+        var bike = Reminder(); bike.title = "Yeni bisiklet modellerine bak"; bike.horizon = .later; items.append(bike)
+        _ = try? Archive.change { all in all = items; return nil }
+
+        try? NoteStore.write([
+            NoteList(title: "Market", body: "Süt\nYumurta\nAvokado\nYulaf\nKahve", place: Place(name: "Market", latitude: 41.07, longitude: 29.01), onLeave: false),
+            NoteList(title: "Hediye fikirleri", body: "Deniz: plak çalar\nAnnem: kaşmir şal")
+        ])
+        var prefs = CalendarPreferences()
+        var friend = AnnualDay(); friend.name = "Deniz"; friend.date = cal.date(byAdding: .year, value: -28, to: at(5, 9))!
+        prefs.annual = [friend]
+        try? prefs.save()
+        var park = ParkSpot(); park.latitude = 40.9819; park.longitude = 28.8209; park.note = "B2 kat · 47 numara · mavi bölüm"
+        park.saved = now.addingTimeInterval(-5400)
+        try? ParkStore.write(park)
+    }
+}

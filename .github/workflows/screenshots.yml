@@ -1,0 +1,63 @@
+name: Mağaza ekran görüntüleri
+
+on:
+  workflow_dispatch:
+
+jobs:
+  shots:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: En yeni Xcode'u seç
+        run: |
+          x=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$x"
+          xcodebuild -version
+
+      - name: 6.9 inç iPhone simülatörünü başlat
+        run: |
+          set -eu
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)["devices"]
+          c=[(r,x) for r,l in d.items() if "iOS" in r for x in l if "Pro Max" in x["name"]]
+          c.sort(key=lambda t:(t[0],t[1]["name"]))
+          print(c[-1][1]["udid"])')
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl status_bar "$udid" override --time "09:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+          xcrun simctl ui "$udid" appearance light
+
+      - name: Simülatör için derle ve kur
+        run: |
+          set -o pipefail
+          xcodebuild -project sh.tiforgot.xcodeproj -scheme sh.tiforgot -configuration Release \
+            -destination "id=$UDID" -derivedDataPath build CODE_SIGN_IDENTITY=- build 2>&1 | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log
+          app=$(find build/Build/Products -name "sh.tiforgot.app" -maxdepth 3 | head -1)
+          xcrun simctl install "$UDID" "$app"
+          echo "BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" >> "$GITHUB_ENV"
+
+      - name: İzinleri ver
+        run: |
+          for p in notifications location calendar camera photos; do xcrun simctl privacy "$UDID" grant $p "$BUNDLE" || true; done
+
+      - name: Ekran görüntülerini çek
+        run: |
+          mkdir -p shots
+          n=1
+          for scene in home calendar routine park wake list tour; do
+            xcrun simctl terminate "$UDID" "$BUNDLE" || true
+            xcrun simctl launch "$UDID" "$BUNDLE" -screenshots -scene "$scene" -AppleLanguages "(tr)" -AppleLocale tr_TR
+            sleep 6
+            xcrun simctl io "$UDID" screenshot "shots/$(printf %02d $n)-$scene.png"
+            n=$((n+1))
+          done
+          ls -la shots
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shots

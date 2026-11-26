@@ -28,6 +28,7 @@ struct ForgotApp: App {
     @UIApplicationDelegateAdaptor(AlertsDelegate.self) var delegate
     @StateObject private var board = Board.shared
     @Environment(\.scenePhase) var phase
+    init() { Demo.seed() }
 
     var body: some Scene {
         WindowGroup {
@@ -38,7 +39,10 @@ struct ForgotApp: App {
                 .environment(\.calendar, TurkeyCalendar.cal)
                 .environment(\.timeZone, TurkeyCalendar.cal.timeZone)
                 .environment(\.locale, Locale(identifier: "tr_TR"))
-                .onAppear { board.load() }
+                .onAppear {
+                    board.load()
+                    if let scene = Demo.scene { if scene == "calendar" { board.tab = 1 } else { board.quickAction = scene } }
+                }
                 .onChange(of: phase) { _, value in
                     if value == .active { board.load() }
                 }
@@ -196,6 +200,10 @@ struct BoardView: View {
                 case "add": quickFocused = true
                 case "wake": showWake = true
                 case "lists": if board.notes.isEmpty { newNote = NoteList() }
+                case "park": showPark = true
+                case "tour": showTour = true
+                case "routine": edit = board.items.first { $0.kind == .skin }
+                case "list": newNote = board.notes.first
                 default: break
                 }
             }
