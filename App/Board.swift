@@ -17,7 +17,17 @@ final class Board: ObservableObject {
     private var dirty = false
 
     func load() {
-        do { items = try Archive.change { _ in nil }; calendarPrefs = try CalendarPreferences.read(); refresh() }
+        do {
+            // A repeating task missed on an earlier day moves on, so tomorrow still reminds.
+            let today = TurkeyCalendar.cal.startOfDay(for: .now)
+            items = try Archive.change { all in
+                for i in all.indices where !all[i].done && all[i].repeats != nil && all[i].eventTime < today {
+                    if let next = all[i].advanced(after: .now) { all[i] = next }
+                }
+                return nil
+            }
+            calendarPrefs = try CalendarPreferences.read(); refresh()
+        }
         catch { message = "Görevler okunamadı. Paylaşılan uygulama grubu ayarını kontrol et." }
     }
 

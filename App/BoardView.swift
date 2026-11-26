@@ -72,6 +72,16 @@ struct BoardView: View {
                     }
                     quickEntry
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                        tile("Görev", "checkmark.circle.fill") { invitation = nil; pendingPhoto = nil; edit = Reminder() }
+                        tile("Günlük iş", "repeat") {
+                            var item = Reminder()
+                            item.repeats = .daily
+                            item.important = true
+                            item.minutes = 30
+                            let cal = TurkeyCalendar.cal
+                            item.start = cal.nextDate(after: .now, matching: DateComponents(hour: 18, minute: 0), matchingPolicy: .nextTime) ?? .now
+                            invitation = nil; pendingPhoto = nil; edit = item
+                        }
                         tile("Beni uyandır", "alarm.fill") { showWake = true }
                         tile("Toplantı", "video.fill") {
                             let (draft, _) = MeetingForm.draft("")
