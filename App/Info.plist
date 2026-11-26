@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
+<key>NSCameraUsageDescription</key><string>Park yerinin ya da toplantı davetinin fotoğrafını çekmek için.</string>
 <key>NSLocationWhenInUseUsageDescription</key><string>Bir yere varınca ya da oradan ayrılınca hatırlatmak için.</string>
 <key>NSCalendarsFullAccessUsageDescription</key><string>iPhone takvimindeki etkinlikleri bu takvimde göstermek için.</string>
 <key>NSAlarmKitUsageDescription</key><string>Seni istediğin saatte uyandırmak için alarm kurar.</string>

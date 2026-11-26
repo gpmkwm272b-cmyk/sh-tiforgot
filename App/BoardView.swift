@@ -63,6 +63,8 @@ struct BoardView: View {
     @State private var newNote: NoteList?
     @State private var showTour = false
     @State private var clearing = false
+    @State private var showPark = false
+    @State private var park = ParkStore.read()
     @AppStorage("tourSeen") private var toured = false
     var body: some View {
         NavigationStack {
@@ -101,6 +103,7 @@ struct BoardView: View {
                             tileLabel(reading ? "Okunuyor…" : "Fotoğraftan", "text.viewfinder")
                         }.buttonStyle(.plain)
                     }
+                    if let park { ParkCard(spot: park) { showPark = true } } else { tile("Park yerini kaydet", "car.fill") { showPark = true } }
                     PasteButton(payloadType: String.self) { strings in
                         let (item, parsed) = MeetingForm.draft(strings.joined(separator: "\n"))
                         invitation = parsed
@@ -175,6 +178,8 @@ struct BoardView: View {
                 }
             }
             .sheet(isPresented: $showWake) { WakeSheet() }
+            .sheet(isPresented: $showPark, onDismiss: { park = ParkStore.read() }) { ParkSheet() }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in park = ParkStore.read() }
             .sheet(item: $newNote) { NoteEditor(note: $0) }
             .onChange(of: board.openedNote) { _, id in
                 guard let id else { return }

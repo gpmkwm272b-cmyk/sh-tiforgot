@@ -243,7 +243,18 @@ extension AlertPlan {
             let pending = await center.pendingNotificationRequests()
             let places = PlaceNotice.all(items, now: now)
             let noteNotices = NoteNotice.all(now: now)
-            let desired = Set(allowed ? plan.events.map(\.key) + dayNotices.map(\.key) + places.map(\.key) + noteNotices.map(\.key) : [])
+            let parkRequest: UNNotificationRequest? = ParkStore.read().flatMap { spot in
+                guard let at = spot.remindAt, at > now else { return nil }
+                let content = UNMutableNotificationContent()
+                content.title = "🚗 Park süren doluyor"
+                content.body = spot.note.isEmpty ? "Arabanın yanına dönme zamanı." : spot.note
+                content.sound = .default
+                var when = TurkeyCalendar.cal.dateComponents([.year, .month, .day, .hour, .minute], from: at)
+                when.timeZone = TurkeyCalendar.cal.timeZone
+                return UNNotificationRequest(identifier: "park|(Int(at.timeIntervalSince1970))", content: content,
+                                             trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false))
+            }
+            let desired = Set(allowed ? plan.events.map(\.key) + dayNotices.map(\.key) + places.map(\.key) + noteNotices.map(\.key) + [parkRequest?.identifier].compactMap { $0 } : [])
             center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { !desired.contains($0) })
             let installed = Set(pending.map(\.identifier))
             var failed: [String] = []
@@ -251,6 +262,7 @@ extension AlertPlan {
                 for notice in dayNotices where !installed.contains(notice.key) {
                     do { try await center.add(notice.request()) } catch { failed.append(contentsOf: notice.titles) }
                 }
+                if let parkRequest, !installed.contains(parkRequest.identifier) { try? await center.add(parkRequest) }
                 for notice in noteNotices where !installed.contains(notice.key) {
                     do { try await center.add(notice.request()) } catch { failed.append(notice.note.title) }
                 }

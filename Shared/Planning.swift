@@ -313,3 +313,13 @@ struct NoteList: Codable, Equatable, Identifiable {
     var place: Place?
     var onLeave: Bool?
 }
+
+/// Where the car was left.
+struct ParkSpot: Codable, Equatable {
+    var latitude: Double?
+    var longitude: Double?
+    var note = ""
+    var hasPhoto = false
+    var saved = Date()
+    var remindAt: Date?
+}

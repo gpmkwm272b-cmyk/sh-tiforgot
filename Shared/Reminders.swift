@@ -86,6 +86,29 @@ enum Archive {
 }
 
 #if MAIN_APP || SHARE_EXTENSION
+enum ParkStore {
+    static func location() throws -> URL {
+        try Archive.location().deletingLastPathComponent().appendingPathComponent("parking.json")
+    }
+    static func photoURL() throws -> URL {
+        try Archive.location().deletingLastPathComponent().appendingPathComponent("parking.jpg")
+    }
+    static func read() -> ParkSpot? {
+        guard let url = try? location(), let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(ParkSpot.self, from: data)
+    }
+    static func write(_ spot: ParkSpot?, photo: Data? = nil) throws {
+        let url = try location()
+        if let spot {
+            try JSONEncoder().encode(spot).write(to: url, options: .atomic)
+            if let photo { try photo.write(to: photoURL(), options: .atomic) }
+            else if !spot.hasPhoto { try? FileManager.default.removeItem(at: photoURL()) }
+        } else {
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: photoURL())
+        }
+    }
+}
 enum NoteStore {
     static func location() throws -> URL {
         try Archive.location().deletingLastPathComponent().appendingPathComponent("notes.json")

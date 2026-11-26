@@ -331,6 +331,10 @@ struct ForgotShortcuts: AppShortcutsProvider {
             "\(.applicationName) hatırlat",
             "\(.applicationName) ile hatırlat"
         ], shortTitle: "Görev ekle", systemImageName: "plus.circle.fill")
+        AppShortcut(intent: SaveParkingIntent(), phrases: [
+            "\(.applicationName) park yerini kaydet",
+            "\(.applicationName) arabayı kaydet"
+        ], shortTitle: "Park yerini kaydet", systemImageName: "car.fill")
     }
 }
 
@@ -673,6 +677,11 @@ enum Tour {
                  text: "Market, hediye fikirleri, okunacaklar… Serbestçe yaz, basınca açılsın. İstersen bir saatte ya da markete varınca listeyi bildirimle gösteririm."),
         TourPage(icon: "clock.arrow.circlepath", title: "Ertele, uğraşma",
                  text: "Bildirime basılı tut: 10 dk, 1 saat, akşam 20.00 ya da yarın sabah. Uygulamayı açmana gerek yok."),
+        TourPage(icon: "car.fill", title: "Arabam nerede?",
+                 text: "Park yerini tek dokunuşla kaydet. Kat ve numara için not yaz ya da fotoğraf çek. Dönerken yürüyerek yol tarifi al."),
+        TourPage(icon: "car.side.and.exclamationmark", title: "Otomatik park kaydı",
+                 text: "Arabanın Bluetooth’u ya da CarPlay’i kopunca yerini kendim kaydedebilirim. Bir kez kurman yeter:",
+                 example: "Kestirmeler uygulaması → Otomasyon → +\n“Bluetooth” (ya da CarPlay) → arabanı seç\n“Bağlantı kesilince” → Hemen çalıştır\nEylem: “Park yerini kaydet”"),
         TourPage(icon: "tray.full.fill", title: "Geçmiş",
                  text: "Yaptığın işler Geçmiş’te durur. ⋯ ile geri yükle ya da tamamen sil."),
         TourPage(icon: "calendar", title: "Takvim ve özel günler",
@@ -795,5 +804,178 @@ private struct SwipeReveal: ViewModifier {
 extension View {
     func swipeToReveal(edit: @escaping () -> Void, delete: @escaping () -> Void) -> some View {
         modifier(SwipeReveal(edit: edit, delete: delete))
+    }
+}
+
+// MARK: - Parking
+
+enum Parking {
+    @MainActor static func save(note: String = "", photo: Data? = nil, remindAt: Date? = nil, keepExisting: Bool = false) async -> ParkSpot {
+        var spot = ParkSpot()
+        if keepExisting, let old = ParkStore.read() { spot.note = old.note; spot.hasPhoto = old.hasPhoto }
+        if !note.isEmpty { spot.note = note }
+        if photo != nil { spot.hasPhoto = true }
+        spot.remindAt = remindAt
+        if let location = await LocationGrabber().current() {
+            spot.latitude = location.coordinate.latitude
+            spot.longitude = location.coordinate.longitude
+        }
+        try? ParkStore.write(spot, photo: photo)
+        return spot
+    }
+
+    static func openDirections(_ spot: ParkSpot) {
+        guard let lat = spot.latitude, let lon = spot.longitude else { return }
+        let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon)))
+        item.name = "Arabam"
+        item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeWalking])
+    }
+}
+
+struct SaveParkingIntent: AppIntent {
+    static var title: LocalizedStringResource = "Park yerini kaydet"
+    static var description = IntentDescription("Arabanın şu anki yerini kaydeder.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let spot = await Parking.save()
+        Board.shared.refresh()
+        return .result(dialog: spot.latitude == nil ? "Park saatini kaydettim ama konumu alamadım." : "Park yerini kaydettim.")
+    }
+}
+
+struct CameraPicker: UIViewControllerRepresentable {
+    let done: (Data?) -> Void
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
+        picker.delegate = context.coordinator
+        return picker
+    }
+    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(done: done) }
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let done: (Data?) -> Void
+        init(done: @escaping (Data?) -> Void) { self.done = done }
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            let image = info[.originalImage] as? UIImage
+            done(image?.jpegData(compressionQuality: 0.9).flatMap { MeetingForm.jpeg(from: $0) })
+            picker.dismiss(animated: true)
+        }
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { done(nil); picker.dismiss(animated: true) }
+    }
+}
+
+struct ParkSheet: View {
+    @EnvironmentObject private var board: Board
+    @Environment(\.dismiss) private var dismiss
+    @State private var spot = ParkStore.read()
+    @State private var note = ParkStore.read()?.note ?? ""
+    @State private var photo: Data?
+    @State private var camera = false
+    @State private var busy = false
+    @State private var remind = false
+    @State private var remindAt = Date.now.addingTimeInterval(7200)
+
+    private var storedPhoto: UIImage? {
+        if let photo { return UIImage(data: photo) }
+        guard spot?.hasPhoto == true, let url = try? ParkStore.photoURL() else { return nil }
+        return UIImage(contentsOfFile: url.path)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let spot {
+                    Section {
+                        if let lat = spot.latitude, let lon = spot.longitude {
+                            let point = CLLocationCoordinate2D(latitude: lat, longitude: lon)
+                            Map(initialPosition: .region(MKCoordinateRegion(center: point, latitudinalMeters: 400, longitudinalMeters: 400))) {
+                                Marker("Arabam", systemImage: "car.fill", coordinate: point).tint(accent)
+                                UserAnnotation()
+                            }
+                            .frame(height: 220).listRowInsets(EdgeInsets())
+                            Button { Parking.openDirections(spot) } label: {
+                                Label("Yürüyerek yol tarifi", systemImage: "figure.walk").font(.headline)
+                            }
+                        } else {
+                            Label("Konum alınamadı", systemImage: "location.slash").foregroundStyle(.secondary)
+                        }
+                        Label { Text(spot.saved, format: .relative(presentation: .named)) + Text(" park edildi") }
+                            icon: { Image(systemName: "clock") }
+                    } header: { Text("Arabam burada") }
+                }
+                Section {
+                    TextField("Not (ör. B2 kat, 47 numara, mavi bölüm)", text: $note, axis: .vertical)
+                    if let image = storedPhoto {
+                        Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 220)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    Button { camera = true } label: {
+                        Label(storedPhoto == nil ? "Fotoğraf çek" : "Fotoğrafı yenile", systemImage: "camera.fill")
+                    }
+                } header: { Text("Kat, numara, fotoğraf") } footer: {
+                    Text("Otoparktaki kat ya da sütun numarasının fotoğrafını çekmek en garantisi.")
+                }
+                Section {
+                    Toggle("Park süresi hatırlatması", isOn: $remind)
+                    if remind { DatePicker("Hatırlat", selection: $remindAt, in: Date.now...) }
+                }
+                Section {
+                    Button {
+                        Task {
+                            busy = true
+                            spot = await Parking.save(note: note, photo: photo, remindAt: remind ? remindAt : nil, keepExisting: true)
+                            busy = false
+                            board.refresh()
+                            dismiss()
+                        }
+                    } label: {
+                        Label(busy ? "Konum alınıyor…" : (spot == nil ? "Park yerini kaydet" : "Buraya yeniden kaydet"), systemImage: "car.fill")
+                            .font(.headline).foregroundStyle(.black).frame(maxWidth: .infinity).padding(.vertical, 6)
+                    }.listRowBackground(accent).disabled(busy)
+                    if spot != nil {
+                        Button("Arabayı aldım, kaydı sil", role: .destructive) {
+                            try? ParkStore.write(nil)
+                            spot = nil
+                            board.refresh()
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Park yeri").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Kapat") { dismiss() } } }
+            .sheet(isPresented: $camera) { CameraPicker { if let data = $0 { photo = data } }.ignoresSafeArea() }
+            .onAppear {
+                if let at = spot?.remindAt, at > .now { remind = true; remindAt = at }
+            }
+        }
+    }
+}
+
+struct ParkCard: View {
+    let spot: ParkSpot
+    let open: () -> Void
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 12) {
+                Image(systemName: "car.fill").font(.headline).foregroundStyle(.black)
+                    .frame(width: 40, height: 40).background(accent, in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Arabam burada").font(.headline).foregroundStyle(.primary)
+                    Text(spot.note.isEmpty ? spot.saved.formatted(.relative(presentation: .named)) : spot.note)
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                if spot.latitude != nil {
+                    Button { Parking.openDirections(spot) } label: {
+                        Image(systemName: "figure.walk").font(.headline).foregroundStyle(.black)
+                            .frame(width: 40, height: 40).background(accent.opacity(0.35), in: Circle())
+                    }.buttonStyle(.plain).accessibilityLabel("Yol tarifi")
+                }
+            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+        }.buttonStyle(.plain)
     }
 }
