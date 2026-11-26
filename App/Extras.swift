@@ -50,7 +50,7 @@ enum Wake {
             let manager = AlarmManager.shared
             if manager.authorizationState == .notDetermined { _ = try await manager.requestAuthorization() }
             guard manager.authorizationState == .authorized else {
-                throw NSError(domain: "Wake", code: 1, userInfo: [NSLocalizedDescriptionKey: "Alarm izni kapalı. Ayarlar > Shit I Forgot bölümünden alarm iznini aç."])
+                throw NSError(domain: "Wake", code: 1, userInfo: [NSLocalizedDescriptionKey: "Alarm izni kapalı. Ayarlar > Sh.t I Forgot bölümünden alarm iznini aç."])
             }
             let schedule: Alarm.Schedule
             if let date = entry.date, entry.days.isEmpty {
@@ -77,7 +77,7 @@ enum Wake {
         #endif
         let content = UNMutableNotificationContent()
         content.title = "Uyan!"
-        content.body = "Shit I Forgot alarmı"
+        content.body = "Sh.t I Forgot alarmı"
         content.sound = .default
         let center = UNUserNotificationCenter.current()
         if entry.days.isEmpty, let date = entry.date {
@@ -281,14 +281,14 @@ struct SettingsSheet: View {
                 }
                 if let note { Text(note).font(.footnote) }
                 Section {
-                    Text("Siri’ye “Shit I Forgot görev ekle” de, sonra görevi söyle. “yarın 15.00 dişçi” gibi saatli de söyleyebilirsin.")
+                    Text("Siri’ye “Sh.t I Forgot görev ekle” de, sonra görevi söyle. “yarın 15.00 dişçi” gibi saatli de söyleyebilirsin.")
                         .font(.footnote)
                 } header: { Text("Siri") }
             }
             .navigationTitle("Ayarlar").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Kapat") { dismiss() } }
             .fileExporter(isPresented: $exporting, document: document, contentType: .json,
-                          defaultFilename: "ShitIForgot-yedek-" + Date.now.formatted(.iso8601.year().month().day())) { result in
+                          defaultFilename: "ShtIForgot-yedek-" + Date.now.formatted(.iso8601.year().month().day())) { result in
                 if case .success = result { note = "Yedek kaydedildi." }
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
@@ -588,7 +588,7 @@ struct PlacePicker: View {
                             busy = true
                             defer { busy = false }
                             guard let location = await grabber.current() else {
-                                note = "Konum alınamadı. Ayarlar > Shit I Forgot > Konum bölümünden izin ver."
+                                note = "Konum alınamadı. Ayarlar > Sh.t I Forgot > Konum bölümünden izin ver."
                                 return
                             }
                             add(name: newName, at: location.coordinate)
@@ -687,7 +687,7 @@ enum Tour {
         TourPage(icon: "calendar", title: "Takvim ve özel günler",
                  text: "Bayramlar, tatiller, doğum günlerin ve görevlerin tek takvimde. Doğum günlerini 2 gün ve 1 gün önce, pazar akşamı da haftanın özetini hatırlatırım."),
         TourPage(icon: "pin.fill", title: "Hep gözünün önünde",
-                 text: "Bir görevi bildirim merkezine sabitle. Kontrol Merkezi’ne düğme ekle ya da Siri’ye “Shit I Forgot görev ekle” de."),
+                 text: "Bir görevi bildirim merkezine sabitle. Kontrol Merkezi’ne düğme ekle ya da Siri’ye “Sh.t I Forgot görev ekle” de."),
         TourPage(icon: "externaldrive.fill", title: "Kayıtların sende",
                  text: "Her şey sadece bu telefonda durur. Ayarlar’dan yedek alıp iCloud Drive’a koyabilirsin.")
     ]

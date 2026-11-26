@@ -113,7 +113,7 @@ struct CalendarScreen: View {
                             Task {
                                 if value {
                                     showPhone = await phone.enable()
-                                    if !showPhone { board.message = "Takvim izni kapalı. Ayarlar > Shit I Forgot > Takvimler bölümünden izin ver." }
+                                    if !showPhone { board.message = "Takvim izni kapalı. Ayarlar > Sh.t I Forgot > Takvimler bölümünden izin ver." }
                                 } else { showPhone = false }
                                 phone.load(year: year)
                             }
