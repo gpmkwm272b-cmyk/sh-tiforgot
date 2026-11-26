@@ -131,37 +131,72 @@ struct WakeCountdown: Widget {
 struct LiveCard: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TaskCard.self) { context in
-            HStack {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Shit I Forgot").font(.caption.bold())
-                    if !context.isStale { Text(context.state.start, style: .time).font(.headline.monospacedDigit()) }
-                    Text(context.isStale ? "Görevin süresi doldu" : context.state.title).font(.headline)
+            HStack(spacing: 14) {
+                badge(size: 46)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(context.isStale ? "Süresi doldu" : context.state.title)
+                        .font(.headline).foregroundStyle(.white).lineLimit(2)
+                    if !context.isStale { when(context.state.start).font(.subheadline).foregroundStyle(.white.opacity(0.65)) }
                 }
-                Spacer()
+                Spacer(minLength: 4)
                 if !context.isStale {
-                    Button(intent: CompleteIntent(id: context.attributes.id)) { Label("Yapıldı", systemImage: "checkmark") }
+                    Button(intent: CompleteIntent(id: context.attributes.id)) {
+                        Image(systemName: "checkmark").font(.title3.bold()).foregroundStyle(.black)
+                            .frame(width: 46, height: 46).background(wAccent, in: Circle())
+                    }.buttonStyle(.plain).accessibilityLabel("Yapıldı")
                 }
-            }.padding().activityBackgroundTint(.indigo.opacity(0.18))
+            }
+            .padding(.horizontal, 18).padding(.vertical, 16)
+            .activityBackgroundTint(Color.black.opacity(0.92))
+            .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { Text("Shit I Forgot").font(.caption.bold()) }
-                DynamicIslandExpandedRegion(.center) {
-                    VStack { Text(context.isStale ? "Süresi doldu" : context.state.title)
-                        if !context.isStale { Text(context.state.start, style: .time) }
-                    }
-                }
-                DynamicIslandExpandedRegion(.bottom) {
+                DynamicIslandExpandedRegion(.leading) { badge(size: 40).padding(.leading, 4) }
+                DynamicIslandExpandedRegion(.trailing) {
                     if !context.isStale {
-                        Button(intent: CompleteIntent(id: context.attributes.id)) { Label("Yapıldı", systemImage: "checkmark") }
+                        Button(intent: CompleteIntent(id: context.attributes.id)) {
+                            Image(systemName: "checkmark").font(.headline.bold()).foregroundStyle(.black)
+                                .frame(width: 40, height: 40).background(wAccent, in: Circle())
+                        }.buttonStyle(.plain).accessibilityLabel("Yapıldı")
                     }
                 }
-            } compactLeading: { Image(systemName: "checklist") }
-            compactTrailing: { Text(context.isStale ? "Bitti" : context.state.title).lineLimit(1) }
-            minimal: { Image(systemName: "checklist") }
+                DynamicIslandExpandedRegion(.center) {
+                    VStack(spacing: 2) {
+                        Text(context.isStale ? "Süresi doldu" : context.state.title).font(.headline).lineLimit(1)
+                        if !context.isStale { when(context.state.start).font(.caption).foregroundStyle(.secondary) }
+                    }
+                }
+            } compactLeading: {
+                Image(systemName: "exclamationmark").font(.caption.bold()).foregroundStyle(.black)
+                    .frame(width: 20, height: 20).background(wAccent, in: Circle())
+            } compactTrailing: {
+                Text(context.isStale ? "Bitti" : context.state.title).font(.caption.bold()).lineLimit(1).frame(maxWidth: 70)
+            } minimal: {
+                Image(systemName: "exclamationmark").font(.caption.bold()).foregroundStyle(.black)
+                    .frame(width: 20, height: 20).background(wAccent, in: Circle())
+            }
+            .keylineTint(wAccent)
+        }
+    }
+
+    private func badge(size: CGFloat) -> some View {
+        Image(systemName: "exclamationmark").font(.system(size: size * 0.45, weight: .black)).foregroundStyle(.black)
+            .frame(width: size, height: size).background(wAccent, in: Circle())
+    }
+
+    /// "18.00 · 25 dk" style line: a live countdown before the time, the time itself afterwards.
+    @ViewBuilder private func when(_ start: Date) -> some View {
+        if start > .now {
+            HStack(spacing: 4) {
+                Text(start, style: .time)
+                Text("·")
+                Text(timerInterval: Date.now...start, countsDown: true).monospacedDigit()
+            }
+        } else {
+            HStack(spacing: 4) { Image(systemName: "clock"); Text(start, style: .time) }
         }
     }
 }
-
 @main
 struct ForgotWidgets: WidgetBundle {
     var body: some Widget {
