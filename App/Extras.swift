@@ -625,7 +625,7 @@ struct TourPage: Identifiable {
 
 enum Tour {
     static let pages: [TourPage] = [
-        TourPage(icon: "hand.wave.fill", title: "Hoş geldiniz",
+        TourPage(icon: "hand.wave.fill", title: "Welcome",
                  text: "Unuttuğun her şey için tek yer. Birkaç sayfada neler yapabileceğini göstereyim."),
         TourPage(icon: "pencil.line", title: "Yaz, gerisini bana bırak",
                  text: "Ne zaman olduğunu da yazarsan saati kendim anlarım ve hatırlatırım.",
@@ -671,6 +671,10 @@ struct TourView: View {
                         Image(systemName: page.icon).font(.system(size: 44, weight: .bold)).foregroundStyle(.black)
                             .frame(width: 96, height: 96).background(accent, in: RoundedRectangle(cornerRadius: 28))
                         Text(page.title).font(.title.bold()).multilineTextAlignment(.center)
+                        if offset == 0 {
+                            Text("İngilizceyi unutmadıysanız tabii").font(.custom("Bradley Hand", size: 17, relativeTo: .callout))
+                                .foregroundStyle(.secondary).padding(.top, -14)
+                        }
                         Text(page.text).font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                         if let example = page.example {
