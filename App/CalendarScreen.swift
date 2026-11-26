@@ -160,7 +160,7 @@ struct CalendarScreen: View {
             ForEach(["Pzt","Sal","Çar","Per","Cum","Cmt","Paz"], id: \.self) {
                 Text($0).font(.caption.bold()).foregroundStyle(["Cmt", "Paz"].contains($0) ? Color.secondary : Color.primary)
             }
-            ForEach(0..<padding, id: \.self) { _ in Color.clear.frame(height: 70) }
+            ForEach(0..<padding, id: \.self) { _ in Color.clear.frame(height: 84) }
             ForEach(0..<count, id: \.self) { index in
                 dayCell(TurkeyCalendar.offset(first, index), number: index + 1, entries: entries)
             }
@@ -179,7 +179,7 @@ struct CalendarScreen: View {
             labels += phone.events(on: date).map { DayLabel(text: $0.title ?? "", color: Color(cgColor: $0.calendar.cgColor), bold: false) }
         }
         let shown = Array(labels.prefix(2))
-        let hasTask = board.items.contains { occurs($0, on: date) }
+        let dayTasks = board.items.filter { !$0.done && occurs($0, on: date) }.sorted { $0.eventTime < $1.eventTime }
         let isSelected = date == selected
         let isToday = cal.isDateInToday(date)
         return Button { board.calendarDate = date } label: {
@@ -197,8 +197,20 @@ struct CalendarScreen: View {
                             .lineLimit(shown.count == 1 ? 2 : 1).minimumScaleFactor(0.6).multilineTextAlignment(.center)
                     }
                 }.frame(height: 26, alignment: .top)
-                Circle().fill(hasTask ? Color.secondary : Color.clear).frame(width: 4, height: 4)
-            }.frame(maxWidth: .infinity, minHeight: 70)
+                Group {
+                    if let first = dayTasks.first {
+                        HStack(spacing: 2) {
+                            Text(first.title.split(separator: " ").first.map(String.init) ?? first.title).lineLimit(1)
+                            if dayTasks.count > 1 { Text("+\(dayTasks.count - 1)").fontWeight(.heavy) }
+                        }
+                        .font(.system(size: 9, weight: .semibold)).foregroundStyle(.black)
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, 4).frame(maxWidth: .infinity, minHeight: 14)
+                        .background(accent.opacity(0.85), in: RoundedRectangle(cornerRadius: 4))
+                        .padding(.horizontal, 2)
+                    } else { Color.clear.frame(height: 14) }
+                }
+            }.frame(maxWidth: .infinity, minHeight: 84)
         }.buttonStyle(.plain)
             .accessibilityLabel(Text(date, format: .dateTime.day().month(.wide).year()))
             .accessibilityValue(Text(labels.map(\.text).joined(separator: ", ")))
