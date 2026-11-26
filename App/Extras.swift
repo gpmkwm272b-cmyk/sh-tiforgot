@@ -876,6 +876,15 @@ struct ParkSheet: View {
     @State private var busy = false
     @State private var remind = false
     @State private var remindAt = Date.now.addingTimeInterval(7200)
+    @State private var showAuto = false
+
+    private func step(_ number: Int, _ text: LocalizedStringKey) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text("\(number)").font(.caption.bold()).foregroundStyle(.black)
+                .frame(width: 22, height: 22).background(accent, in: Circle())
+            Text(text).font(.subheadline)
+        }
+    }
 
     private var storedPhoto: UIImage? {
         if let photo { return UIImage(data: photo) }
@@ -916,6 +925,25 @@ struct ParkSheet: View {
                     }
                 } header: { Text("Kat, numara, fotoğraf") } footer: {
                     Text("Otoparktaki kat ya da sütun numarasının fotoğrafını çekmek en garantisi.")
+                }
+                Section {
+                    DisclosureGroup(isExpanded: $showAuto) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            step(1, "Aşağıdaki düğmeyle Kestirmeler’i aç, alttan **Otomasyon**’a dokun.")
+                            step(2, "Sağ üstteki **+** → **Bluetooth** (ya da **CarPlay**) → arabanı seç.")
+                            step(3, "**Bağlantı kesilince** ve **Hemen Çalıştır**’ı seç, İleri’ye dokun.")
+                            step(4, "Arama kutusuna **Park yerini kaydet** yaz, seç ve bitir.")
+                        }.padding(.vertical, 4)
+                        Button {
+                            if let url = URL(string: "shortcuts://") { UIApplication.shared.open(url) }
+                        } label: {
+                            Label("Kestirmeler’i aç", systemImage: "arrow.up.forward.app.fill").font(.headline)
+                        }
+                    } label: {
+                        Label("Otomatik kaydı kur", systemImage: "car.badge.gearshape").font(.subheadline.bold())
+                    }
+                } footer: {
+                    Text("Bir kez kurarsın; arabadan her indiğinde park yerin kendiliğinden kaydedilir.")
                 }
                 Section {
                     Toggle("Park süresi hatırlatması", isOn: $remind)
