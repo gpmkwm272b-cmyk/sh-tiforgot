@@ -113,3 +113,8 @@ precondition(calendar.component(.hour, from: nextMorning.start) == 8 && nextMorn
 twice.doneLog = [base, base.addingTimeInterval(-86_400), base.addingTimeInterval(-86_400 * 10)]
 precondition(twice.doneDays(now: base) == 2)
 print("Günde birden fazla saatli rutinler doğrulandı.")
+var thesis = Deadline(); thesis.title = "Tez"; thesis.due = calendar.date(byAdding: .day, value: 10, to: base)!
+thesis.steps = [Deadline.Step(title: "Taslak", due: calendar.date(byAdding: .day, value: 5, to: base)!, done: false), Deadline.Step(title: "Kaynakça", done: true)]
+precondition(thesis.daysLeft(now: base) == 10 && thesis.progress == 0.5)
+precondition(thesis.alertDates(now: base).count == 5)
+print("Son tarihler doğrulandı.")

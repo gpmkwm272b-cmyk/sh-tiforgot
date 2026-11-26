@@ -214,6 +214,7 @@ struct BackupFile: Codable {
     var items: [Reminder]
     var calendar: CalendarPreferences
     var notes: [NoteList]? = nil
+    var deadlines: [Deadline]? = nil
 }
 
 struct BackupDocument: FileDocument {
@@ -230,7 +231,7 @@ struct BackupDocument: FileDocument {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        return BackupDocument(data: try encoder.encode(BackupFile(items: try Archive.read(), calendar: try CalendarPreferences.read(), notes: try? NoteStore.read())))
+        return BackupDocument(data: try encoder.encode(BackupFile(items: try Archive.read(), calendar: try CalendarPreferences.read(), notes: try? NoteStore.read(), deadlines: DeadlineStore.read())))
     }
 
     static func restore(from url: URL) throws -> Int {
@@ -254,6 +255,12 @@ struct BackupDocument: FileDocument {
             let knownNotes = Set(current.map { $0.id })
             current += notes.filter { !knownNotes.contains($0.id) }
             try NoteStore.write(current)
+        }
+        if let deadlines = backup.deadlines {
+            var current = DeadlineStore.read()
+            let known = Set(current.map { $0.id })
+            current += deadlines.filter { !known.contains($0.id) }
+            try DeadlineStore.write(current)
         }
         return backup.items.count + backup.calendar.annual.count
     }
@@ -675,6 +682,8 @@ enum Tour {
                  text: "“İşten çıkınca yemeğini al” gibi. Saat yerine bir yere varınca ya da ayrılınca hatırlatırım."),
         TourPage(icon: "list.bullet.rectangle.fill", title: "Listeler",
                  text: "Market, hediye fikirleri, okunacaklar… Serbestçe yaz, basınca açılsın. İstersen bir saatte ya da markete varınca listeyi bildirimle gösteririm."),
+        TourPage(icon: "hourglass", title: "Son tarihler",
+                 text: "Proje, teslim, başvuru… Son tarihi gir, adımlara böl. Kaç gün kaldığını gösteririm; 1 hafta, 3 gün ve 1 gün önce hatırlatırım."),
         TourPage(icon: "clock.arrow.circlepath", title: "Ertele, uğraşma",
                  text: "Bildirime basılı tut: 10 dk, 1 saat, akşam 20.00 ya da yarın sabah. Uygulamayı açmana gerek yok."),
         TourPage(icon: "car.fill", title: "Arabam nerede?",
@@ -1063,5 +1072,182 @@ enum Demo {
         var park = ParkSpot(); park.latitude = 40.9819; park.longitude = 28.8209; park.note = "B2 kat · 47 numara · mavi bölüm"
         park.saved = now.addingTimeInterval(-5400)
         try? ParkStore.write(park)
+        var thesis = Deadline(title: "Tez teslimi", due: at(9, 17))
+        thesis.steps = [Deadline.Step(title: "Literatür taraması", done: true), Deadline.Step(title: "Taslak", due: at(4, 9)), Deadline.Step(title: "Son okuma", due: at(8, 9))]
+        try? DeadlineStore.write([thesis])
+    }
+}
+
+// MARK: - Deadlines
+
+extension Deadline {
+    var tint: Color {
+        let left = daysLeft()
+        if left <= 3 { return .red }
+        if left <= 7 { return .orange }
+        return accent
+    }
+    var countdown: String {
+        let left = daysLeft()
+        if left < 0 { return "\(-left) gün geçti" }
+        if left == 0 { return "Bugün son gün" }
+        if left == 1 { return "Yarın son gün" }
+        return "\(left) gün kaldı"
+    }
+}
+
+struct DeadlinesSection: View {
+    @EnvironmentObject private var board: Board
+    @State private var editing: Deadline?
+
+    var body: some View {
+        let open = board.deadlines.filter { $0.finished == nil }
+        if !open.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Son tarihler").font(.title3.bold())
+                    Spacer()
+                    Button { editing = Deadline(due: defaultDue()) } label: { Image(systemName: "plus.circle.fill").font(.title3) }
+                        .accessibilityLabel("Yeni son tarih")
+                }
+                ForEach(open) { deadline in
+                    Button { editing = deadline } label: { DeadlineCard(deadline: deadline) }
+                        .buttonStyle(.plain)
+                        .swipeToReveal(edit: { editing = deadline }, delete: { withAnimation { board.deleteDeadline(deadline.id) } })
+                }
+            }
+            .sheet(item: $editing) { DeadlineEditor(deadline: $0) }
+            .onChange(of: board.openedDeadline, initial: true) { _, id in
+                guard let id else { return }
+                board.openedDeadline = nil
+                editing = board.deadlines.first { $0.id == id }
+            }
+        }
+    }
+}
+
+func defaultDue() -> Date {
+    let cal = TurkeyCalendar.cal
+    return cal.date(bySettingHour: 18, minute: 0, second: 0, of: cal.date(byAdding: .day, value: 7, to: .now)!)!
+}
+
+struct DeadlineCard: View {
+    let deadline: Deadline
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "hourglass").font(.headline).foregroundStyle(.black)
+                    .frame(width: 40, height: 40).background(deadline.tint, in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(deadline.title.isEmpty ? "Adsız" : deadline.title).font(.headline).foregroundStyle(.primary).lineLimit(1)
+                    Text(deadline.due, format: .dateTime.weekday(.wide).day().month(.wide).hour().minute())
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text(deadline.countdown).font(.subheadline.bold()).foregroundStyle(deadline.tint == accent ? Color.primary : deadline.tint)
+            }
+            if !deadline.steps.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ProgressView(value: deadline.progress).tint(deadline.tint)
+                    let next = deadline.steps.first { !$0.done }
+                    Text(next.map { "Sıradaki: " + $0.title } ?? "Bütün adımlar tamam 🎉")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+    }
+}
+
+struct DeadlineEditor: View {
+    @EnvironmentObject private var board: Board
+    @Environment(\.dismiss) private var dismiss
+    @State private var deadline: Deadline
+    @State private var newStep = ""
+    @State private var deleting = false
+    init(deadline: Deadline) { _deadline = State(initialValue: deadline) }
+
+    private var isNew: Bool { !board.deadlines.contains { $0.id == deadline.id } }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Ne için? (ör. Tez teslimi)", text: $deadline.title)
+                    DatePicker("Son tarih", selection: $deadline.due)
+                } footer: {
+                    Text("1 hafta, 3 gün ve 1 gün önce, bir de günün sabahı hatırlatırım.")
+                }
+                Section {
+                    ForEach($deadline.steps) { $step in
+                        HStack(spacing: 12) {
+                            Button { step.done.toggle() } label: {
+                                Image(systemName: step.done ? "checkmark.circle.fill" : "circle")
+                                    .font(.title3).foregroundStyle(step.done ? accent : .secondary)
+                            }.buttonStyle(.plain)
+                            VStack(alignment: .leading, spacing: 4) {
+                                TextField("Adım", text: $step.title).strikethrough(step.done)
+                                if let due = step.due {
+                                    HStack {
+                                        DatePicker("Tarih", selection: Binding(get: { due }, set: { step.due = $0 }), displayedComponents: .date)
+                                            .labelsHidden().font(.caption)
+                                        Button { step.due = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                                            .buttonStyle(.plain)
+                                    }
+                                } else {
+                                    Button("Tarih ekle") { step.due = min(deadline.due, .now.addingTimeInterval(3 * 86_400)) }
+                                        .font(.caption.bold()).buttonStyle(.borderless)
+                                }
+                            }
+                        }
+                    }
+                    .onDelete { deadline.steps.remove(atOffsets: $0) }
+                    .onMove { deadline.steps.move(fromOffsets: $0, toOffset: $1) }
+                    HStack {
+                        TextField("Yeni adım ekle", text: $newStep).onSubmit(addStep)
+                        Button(action: addStep) { Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(accent) }
+                            .buttonStyle(.plain).disabled(newStep.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                } header: { Text("Adımlar") } footer: {
+                    Text("İşi parçalara böl; tarihi olan adımları o sabah hatırlatırım.")
+                }
+                Section {
+                    TextField("Not", text: $deadline.note, axis: .vertical)
+                }
+                if !isNew {
+                    Section {
+                        Button {
+                            deadline.finished = .now
+                            board.saveDeadline(deadline)
+                            dismiss()
+                        } label: { Label("Teslim ettim 🎉", systemImage: "checkmark.seal.fill").font(.headline) }
+                        Button("Sil", role: .destructive) { deleting = true }
+                    }
+                }
+            }
+            .navigationTitle(isNew ? "Yeni son tarih" : "Son tarih").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Kaydet") {
+                        addStep()
+                        deadline.title = deadline.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                        board.saveDeadline(deadline)
+                        dismiss()
+                    }.disabled(deadline.title.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .confirmationDialog("Bu son tarih silinsin mi?", isPresented: $deleting) {
+                Button("Sil", role: .destructive) { board.deleteDeadline(deadline.id); dismiss() }
+            }
+        }
+    }
+
+    private func addStep() {
+        let title = newStep.trimmingCharacters(in: .whitespaces)
+        guard !title.isEmpty else { return }
+        deadline.steps.append(Deadline.Step(title: title))
+        newStep = ""
     }
 }

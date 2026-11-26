@@ -371,3 +371,43 @@ enum RoutineKind: String, Codable, CaseIterable {
         switch self { case .medicine: "İlaç"; case .skin: "Cilt bakımı"; case .sport: "Spor"; case .other: "Diğer" }
     }
 }
+
+/// A project or submission with a due date and optional milestones.
+struct Deadline: Codable, Equatable, Identifiable {
+    struct Step: Codable, Equatable, Identifiable {
+        var id = UUID()
+        var title = ""
+        var due: Date?
+        var done = false
+    }
+    var id = UUID()
+    var title = ""
+    var due = Date()
+    var steps: [Step] = []
+    var note = ""
+    var finished: Date?
+
+    func daysLeft(now: Date = .now) -> Int {
+        let cal = TurkeyCalendar.cal
+        return cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: due)).day ?? 0
+    }
+    var progress: Double {
+        steps.isEmpty ? 0 : Double(steps.filter(\.done).count) / Double(steps.count)
+    }
+    /// 09.00 heads-ups a week, three days and a day before, and on the morning itself.
+    func alertDates(now: Date = .now) -> [(Date, String)] {
+        let cal = TurkeyCalendar.cal
+        let day = cal.startOfDay(for: due)
+        var result: [(Date, String)] = []
+        for (lead, text) in [(7, "1 hafta kaldı"), (3, "3 gün kaldı"), (1, "Yarın son gün"), (0, "Bugün son gün")] {
+            let at = cal.date(bySettingHour: 9, minute: 0, second: 0, of: cal.date(byAdding: .day, value: -lead, to: day)!)!
+            if at > now && at < due { result.append((at, text)) }
+        }
+        for step in steps where !step.done {
+            guard let stepDue = step.due else { continue }
+            let at = cal.date(bySettingHour: 9, minute: 0, second: 0, of: cal.startOfDay(for: stepDue))!
+            if at > now { result.append((at, "Adım: " + step.title)) }
+        }
+        return result
+    }
+}

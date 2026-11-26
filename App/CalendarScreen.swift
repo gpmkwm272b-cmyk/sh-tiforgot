@@ -56,6 +56,17 @@ struct CalendarScreen: View {
                             }
                         }.buttonStyle(.borderless)
                     }
+                    ForEach(board.deadlines.filter { $0.finished == nil && cal.isDate($0.due, inSameDayAs: selected) }) { deadline in
+                        HStack(spacing: 12) {
+                            RoundedRectangle(cornerRadius: 2).fill(Color.red).frame(width: 4, height: 34)
+                            VStack(alignment: .leading) {
+                                Text("⏳ " + deadline.title).font(.headline)
+                                Text("Son tarih").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text(deadline.due, style: .time).foregroundStyle(.secondary)
+                        }
+                    }
                     ForEach(phoneEvents, id: \.eventIdentifier) { event in
                         HStack(spacing: 12) {
                             RoundedRectangle(cornerRadius: 2).fill(Color(cgColor: event.calendar.cgColor)).frame(width: 4, height: 34)
@@ -176,6 +187,8 @@ struct CalendarScreen: View {
         // Personal days first so a birthday is never hidden behind a holiday.
         let ordered = marks.filter { $0.annualID != nil } + marks.filter(isHoliday) + marks.filter { $0.annualID == nil && !isHoliday($0) }
         var labels = ordered.map { DayLabel(text: $0.annualID == nil ? TurkeyCalendar.short($0.title) : $0.title, color: color($0), bold: $0.annualID != nil) }
+        labels = board.deadlines.filter { $0.finished == nil && cal.isDate($0.due, inSameDayAs: date) }
+            .map { DayLabel(text: "⏳ " + $0.title, color: .red, bold: true) } + labels
         if showPhone {
             labels += phone.events(on: date).map { DayLabel(text: $0.title ?? "", color: Color(cgColor: $0.calendar.cgColor), bold: false) }
         }

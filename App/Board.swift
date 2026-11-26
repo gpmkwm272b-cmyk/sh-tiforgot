@@ -16,6 +16,8 @@ final class Board: ObservableObject {
     @Published private(set) var notes: [NoteList] = []
     @Published var quickAction: String?
     @Published var openedNote: UUID?
+    @Published private(set) var deadlines: [Deadline] = []
+    @Published var openedDeadline: UUID?
     private var worker: Task<Void, Never>?
     private var dirty = false
 
@@ -31,6 +33,7 @@ final class Board: ObservableObject {
             }
             calendarPrefs = try CalendarPreferences.read(); refresh()
             notes = (try? NoteStore.read()) ?? []
+            deadlines = DeadlineStore.read()
             if let action = QuickLaunch.take() { quickAction = action; tab = 0 }
         }
         catch { message = "Görevler okunamadı. Paylaşılan uygulama grubu ayarını kontrol et." }
@@ -85,6 +88,11 @@ final class Board: ObservableObject {
     }
 
     func handle(_ response: UNNotificationResponse) async {
+        if let value = response.notification.request.content.userInfo["deadline"] as? String, let id = UUID(uuidString: value) {
+            tab = 0
+            openedDeadline = id
+            return
+        }
         if let value = response.notification.request.content.userInfo["note"] as? String, let id = UUID(uuidString: value) {
             tab = 0
             openedNote = id
@@ -231,5 +239,18 @@ extension Board {
             WidgetCenter.shared.reloadAllTimelines()
             refresh()
         } catch { message = error.localizedDescription }
+    }
+}
+
+extension Board {
+    func saveDeadline(_ deadline: Deadline) {
+        var all = deadlines.filter { $0.id != deadline.id }
+        all.append(deadline)
+        all.sort { $0.due < $1.due }
+        do { try DeadlineStore.write(all); deadlines = all; refresh() } catch { message = "Kaydedilemedi. " + error.localizedDescription }
+    }
+    func deleteDeadline(_ id: UUID) {
+        let all = deadlines.filter { $0.id != id }
+        do { try DeadlineStore.write(all); deadlines = all; refresh() } catch { message = error.localizedDescription }
     }
 }

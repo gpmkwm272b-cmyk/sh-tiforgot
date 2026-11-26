@@ -65,6 +65,7 @@ struct BoardView: View {
     @State private var pendingPhoto: Data?
     @State private var reading = false
     @State private var newNote: NoteList?
+    @State private var newDeadline: Deadline?
     @State private var showTour = false
     @State private var clearing = false
     @State private var showPark = false
@@ -104,7 +105,7 @@ struct BoardView: View {
                             invitation = nil; pendingPhoto = nil
                             edit = draft
                         }
-                        tile("Yıllık gün", "gift.fill") { newAnnual = AnnualDay() }
+                        tile("Son tarih", "hourglass") { newDeadline = Deadline(due: defaultDue()) }
                         PhotosPicker(selection: $photoPick, matching: .images) {
                             tileLabel(reading ? "Okunuyor…" : "Fotoğraftan", "text.viewfinder")
                         }.buttonStyle(.plain)
@@ -133,6 +134,7 @@ struct BoardView: View {
                     section("Bugün", timed.filter(isToday).sorted {
                         $0.important != $1.important ? $0.important : $0.eventTime < $1.eventTime
                     }, empty: "Bugün için bir işin yok. 🎉").id("today")
+                    DeadlinesSection()
                     NotesSection()
                     let routines = open.filter { $0.repeats != nil && $0.horizon == .near }.sorted { $0.eventTime < $1.eventTime }
                     if !routines.isEmpty { routineSection(routines) }
@@ -191,6 +193,7 @@ struct BoardView: View {
             .sheet(isPresented: $showPark, onDismiss: { park = ParkStore.read() }) { ParkSheet() }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in park = ParkStore.read() }
             .sheet(item: $newNote) { NoteEditor(note: $0) }
+            .sheet(item: $newDeadline) { DeadlineEditor(deadline: $0) }
             .onChange(of: board.openedNote) { _, id in
                 guard let id else { return }
                 board.openedNote = nil

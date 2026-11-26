@@ -109,6 +109,18 @@ enum ParkStore {
         }
     }
 }
+enum DeadlineStore {
+    static func location() throws -> URL {
+        try Archive.location().deletingLastPathComponent().appendingPathComponent("deadlines.json")
+    }
+    static func read() -> [Deadline] {
+        guard let url = try? location(), let data = try? Data(contentsOf: url) else { return [] }
+        return (try? JSONDecoder().decode([Deadline].self, from: data)) ?? []
+    }
+    static func write(_ all: [Deadline]) throws {
+        try JSONEncoder().encode(all).write(to: location(), options: .atomic)
+    }
+}
 enum NoteStore {
     static func location() throws -> URL {
         try Archive.location().deletingLastPathComponent().appendingPathComponent("notes.json")
