@@ -414,14 +414,10 @@ struct NotesSection: View {
                             Text(note.body.isEmpty ? "Boş" : note.body).font(.body).textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.leading, 36)
-                            HStack {
-                                Spacer()
-                                Button { editing = note } label: { Label("Düzenle", systemImage: "pencil") }
-                                    .font(.subheadline.bold())
-                            }
                         }
                     }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+                        .swipeToReveal(edit: { editing = note }, delete: { withAnimation { board.deleteNote(note.id) } })
                 }
             }
             .sheet(item: $editing) { NoteEditor(note: $0) }
@@ -746,4 +742,58 @@ struct TourView: View {
     }
 
     private func close() { finish(); dismiss() }
+}
+
+// MARK: - Swipe actions outside of List
+
+private struct SwipeReveal: ViewModifier {
+    let edit: () -> Void
+    let delete: () -> Void
+    @State private var offset: CGFloat = 0
+    @State private var start: CGFloat = 0
+    private let width: CGFloat = 148
+
+    func body(content: Content) -> some View {
+        ZStack(alignment: .trailing) {
+            HStack(spacing: 8) {
+                action("Düzenle", "pencil", accent, .black) { close(); edit() }
+                action("Sil", "trash.fill", .red, .white) { close(); delete() }
+            }
+            .opacity(offset < -8 ? 1 : 0)
+            content
+                .offset(x: offset)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 20)
+                        .onChanged { value in
+                            guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                            offset = min(0, max(-width - 30, start + value.translation.width))
+                        }
+                        .onEnded { value in
+                            withAnimation(.snappy) {
+                                offset = (start + value.translation.width) < -width / 2 ? -width : 0
+                                start = offset
+                            }
+                        }
+                )
+                .onTapGesture { if offset != 0 { close() } }
+        }
+    }
+
+    private func close() { withAnimation(.snappy) { offset = 0; start = 0 } }
+
+    private func action(_ title: String, _ icon: String, _ tint: Color, _ ink: Color, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.headline)
+                Text(title).font(.caption2.bold())
+            }.foregroundStyle(ink).frame(width: 70).frame(maxHeight: .infinity)
+                .background(tint, in: RoundedRectangle(cornerRadius: 18))
+        }.buttonStyle(.plain)
+    }
+}
+
+extension View {
+    func swipeToReveal(edit: @escaping () -> Void, delete: @escaping () -> Void) -> some View {
+        modifier(SwipeReveal(edit: edit, delete: delete))
+    }
 }
