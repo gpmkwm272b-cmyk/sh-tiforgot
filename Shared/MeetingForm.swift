@@ -38,7 +38,9 @@ struct MeetingForm: View {
         _confirmed = State(initialValue: confirmed)
         self.invitation = invitation
         _meetingTime = State(initialValue: item.eventTime)
-        _visibleLead = State(initialValue: max(0, Int(item.eventTime.timeIntervalSince(item.start) / 60)))
+        let lead = max(0, Int(item.eventTime.timeIntervalSince(item.start) / 60))
+        // -1 means "from the morning of the meeting day".
+        _visibleLead = State(initialValue: item.start == TurkeyCalendar.cal.startOfDay(for: item.eventTime) ? -1 : lead)
         _alertLead = State(initialValue: max(0, Int(item.eventTime.timeIntervalSince(item.alertAt ?? item.start) / 60)))
         _linkConfirmed = State(initialValue: (invitation?.links.count ?? 0) < 2 || item.link != nil)
         self.finish = finish
@@ -170,7 +172,7 @@ struct MeetingForm: View {
                     }
                 }
                 Section("Hatırlatma") {
-                    leadPicker("Listede göster", selection: $visibleLead)
+                    leadPicker("Listede göster", selection: $visibleLead, morning: true)
                     leadPicker("İlk uyarı", selection: $alertLead)
                     if needsStartAlert {
                         Text("Ön uyarı zamanı geçti. İlk uyarı toplantı saatinde gelecek.").font(.footnote)
@@ -224,11 +226,23 @@ struct MeetingForm: View {
         }
     }
 
-    func leadPicker(_ label: String, selection: Binding<Int>) -> some View {
-        Picker(label, selection: selection) {
-            ForEach(Array(Set([0, 5, 10, 15, 30, 60, 1440, selection.wrappedValue])).sorted(), id: \.self) { minutes in
-                Text(minutes == 0 ? "Toplantı saatinde" : "\(minutes) dk önce").tag(minutes)
+    func leadPicker(_ label: String, selection: Binding<Int>, morning: Bool = false) -> some View {
+        let base = morning ? [-1, 0, 30, 60, 120, 1440] : [0, 5, 10, 15, 30, 60, 120, 1440]
+        return Picker(label, selection: selection) {
+            ForEach(Array(Set(base + [selection.wrappedValue])).sorted(), id: \.self) { minutes in
+                Text(Self.leadTitle(minutes)).tag(minutes)
             }
+        }
+    }
+
+    static func leadTitle(_ minutes: Int) -> String {
+        switch minutes {
+        case ..<0: return "O günün sabahından"
+        case 0: return "Toplantı saatinde"
+        case 1440: return "1 gün önce"
+        case let m where m % 60 == 0: return "\(m / 60) saat önce"
+        case let m where m > 60: return "\(m / 60) sa \(m % 60) dk önce"
+        default: return "\(minutes) dk önce"
         }
     }
 
@@ -251,7 +265,7 @@ struct MeetingForm: View {
         item.end = finite ? until : nil
         let firstAlert = needsStartAlert ? meetingTime : meetingTime.addingTimeInterval(Double(-alertLead * 60))
         item.meetingAt = meetingTime
-        item.start = meetingTime.addingTimeInterval(Double(-visibleLead * 60))
+        item.start = visibleLead < 0 ? TurkeyCalendar.cal.startOfDay(for: meetingTime) : meetingTime.addingTimeInterval(Double(-visibleLead * 60))
         item.alertAt = firstAlert
         item.link = url
         do {
