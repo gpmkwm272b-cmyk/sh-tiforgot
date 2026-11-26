@@ -69,7 +69,7 @@ struct BoardView: View {
                             .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                             .textCase(.uppercase)
                         Image("Logo").resizable().scaledToFit().frame(maxWidth: 300).accessibilityLabel("Shit I Forgot")
-                        Text("by Artun of House Kırker, First of His Name, Protector of the Epidermis, Commander of Cytokines, Master of Pharmacology, Father of Retinoids, Destroyer of Comedones, Collector of Hobbies, King of Unfinished Projects, and the Forgetter of Everything but Drug Mechanisms.")
+                        Text("by Artun of House KIRKER, First of His Name, Protector of the Epidermis, Commander of Cytokines, Master of Pharmacology, Father of Retinoids, Destroyer of Comedones, Collector of Hobbies, King of Unfinished Projects, and the Forgetter of Everything but Drug Mechanisms.")
                             .font(.custom("Bradley Hand", size: 14, relativeTo: .footnote))
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             .padding(.top, 2)
