@@ -22,6 +22,18 @@ struct Reminder: Identifiable, Codable, Equatable {
     var onLeave: Bool?
     var pinned: Bool?
     var repeatDays: Int?
+    /// Routine extras: what it is, its times (minutes after midnight), steps, and when it was done.
+    var kind: RoutineKind?
+    var times: [Int]?
+    var steps: String?
+    var doneLog: [Date]?
+
+    /// Days in the last week on which this routine was done at least once.
+    func doneDays(lastDays: Int = 7, now: Date = .now) -> Int {
+        let cal = TurkeyCalendar.cal
+        let from = cal.date(byAdding: .day, value: -(lastDays - 1), to: cal.startOfDay(for: now))!
+        return Set((doneLog ?? []).filter { $0 >= from }.map { cal.startOfDay(for: $0) }).count
+    }
 
     var repeatTitle: String? {
         guard let rule = repeats else { return nil }
@@ -216,7 +228,24 @@ extension Reminder {
     func advanced(after now: Date) -> Reminder? {
         guard let rule = repeats else { return nil }
         var event = eventTime
-        repeat { event = rule.next(after: event, days: repeatDays ?? 2) } while event <= now
+        if let slots = times?.sorted(), !slots.isEmpty, meeting != true {
+            // Several times a day: take the next slot, moving to the next repeat day when the day runs out.
+            let cal = TurkeyCalendar.cal
+            var day = cal.startOfDay(for: eventTime)
+            var found: Date?
+            for _ in 0..<800 {
+                for minutes in slots {
+                    let slot = day.addingTimeInterval(Double(minutes * 60))
+                    if slot > eventTime && slot > now { found = slot; break }
+                }
+                if found != nil { break }
+                day = cal.startOfDay(for: rule.next(after: day, days: repeatDays ?? 2))
+            }
+            guard let found else { return nil }
+            event = found
+        } else {
+            repeat { event = rule.next(after: event, days: repeatDays ?? 2) } while event <= now
+        }
         let delta = event.timeIntervalSince(eventTime)
         var copy = self
         copy.start = start.addingTimeInterval(delta)
@@ -331,4 +360,14 @@ struct ParkSpot: Codable, Equatable {
     var hasPhoto = false
     var saved = Date()
     var remindAt: Date?
+}
+
+enum RoutineKind: String, Codable, CaseIterable {
+    case medicine, skin, sport, other
+    var emoji: String {
+        switch self { case .medicine: "💊"; case .skin: "🧴"; case .sport: "💪"; case .other: "📌" }
+    }
+    var title: String {
+        switch self { case .medicine: "İlaç"; case .skin: "Cilt bakımı"; case .sport: "Spor"; case .other: "Diğer" }
+    }
 }

@@ -57,7 +57,7 @@ struct PlaceNotice {
 
     func request() -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        content.title = item.title
+        content.title = (item.kind.map { $0.emoji + " " } ?? "") + item.title
         content.body = (leave ? "\(place.name) konumundan ayrıldın" : "\(place.name) konumuna vardın")
         content.categoryIdentifier = AlertAction.task
         content.sound = .default
@@ -110,8 +110,8 @@ struct NoteNotice {
 extension AlertPlan.Event {
     func request() -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        content.title = item.title
-        content.body = item.meeting == true ? "Toplantı · " + TurkeyCalendar.formatted(item.eventTime) : item.horizon.title
+        content.title = (item.kind.map { $0.emoji + " " } ?? "") + item.title
+        content.body = item.meeting == true ? "Toplantı · " + TurkeyCalendar.formatted(item.eventTime) : (item.steps ?? item.repeatTitle ?? item.horizon.title)
         content.categoryIdentifier = item.link == nil ? AlertAction.task : AlertAction.meeting
         content.sound = .default
         content.userInfo = ["task": item.id.uuidString]

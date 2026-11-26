@@ -129,7 +129,9 @@ struct BoardView: View {
                         $0.important != $1.important ? $0.important : $0.eventTime < $1.eventTime
                     }, empty: "Bugün için bir işin yok. 🎉")
                     NotesSection()
-                    let upcoming = timed.filter { !isToday($0) }.sorted { $0.eventTime < $1.eventTime }
+                    let routines = open.filter { $0.repeats != nil && $0.horizon == .near }.sorted { $0.eventTime < $1.eventTime }
+                    if !routines.isEmpty { routineSection(routines) }
+                    let upcoming = timed.filter { !isToday($0) && $0.repeats == nil }.sorted { $0.eventTime < $1.eventTime }
                     if !upcoming.isEmpty { section("Yaklaşanlar", upcoming, empty: "") }
                     let someday = open.filter { $0.horizon == .later }.sorted { $0.start < $1.start }
                     if !someday.isEmpty { section("Bir ara", someday, empty: "") }
@@ -309,6 +311,46 @@ struct BoardView: View {
         do { try board.undo(id) } catch { board.message = error.localizedDescription }
     }
 
+    /// Overview of routines with the next time and how many of the last 7 days were done.
+    func routineSection(_ routines: [Reminder]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Rutinlerim").font(.title3.bold())
+            VStack(spacing: 0) {
+                ForEach(Array(routines.enumerated()), id: \.element.id) { index, item in
+                    Button { invitation = nil; edit = item } label: {
+                        HStack(spacing: 12) {
+                            Text(item.kind?.emoji ?? "🔁").font(.title2)
+                                .frame(width: 42, height: 42).background(accent.opacity(0.2), in: RoundedRectangle(cornerRadius: 12))
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(item.title).font(.headline).foregroundStyle(.primary).lineLimit(1)
+                                HStack(spacing: 6) {
+                                    if let slots = item.times, slots.count > 1 {
+                                        Text(slots.sorted().map { String(format: "%02d.%02d", $0 / 60, $0 % 60) }.joined(separator: " · "))
+                                    } else {
+                                        Text(item.eventTime, format: .dateTime.hour().minute())
+                                    }
+                                    if let rule = item.repeatTitle { Text("· " + rule) }
+                                }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 4) {
+                                let done = item.doneDays()
+                                HStack(spacing: 3) {
+                                    ForEach(0..<7, id: \.self) { i in
+                                        Circle().fill(i < done ? accent : Color(.tertiarySystemFill)).frame(width: 6, height: 6)
+                                    }
+                                }
+                                Text("\(done)/7 gün").font(.caption2.bold()).foregroundStyle(.secondary)
+                            }
+                        }.padding(.vertical, 10).padding(.horizontal, 14).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    if index < routines.count - 1 { Divider().padding(.leading, 68) }
+                }
+            }
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+        }
+    }
+
     func section(_ title: String, _ items: [Reminder], empty: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
@@ -336,7 +378,7 @@ struct BoardView: View {
                         .accessibilityLabel("\(item.title), yapıldı olarak işaretle")
                         Button { invitation = nil; edit = item } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(item.title).font(.headline).foregroundStyle(.primary)
+                                Text((item.kind.map { $0.emoji + " " } ?? "") + item.title).font(.headline).foregroundStyle(.primary)
                                 HStack(spacing: 8) {
                                     if let place = item.place {
                                         Label((item.onLeave ?? false ? "Ayrılınca · " : "Varınca · ") + place.name, systemImage: "mappin")
@@ -387,6 +429,7 @@ struct Editor: View {
     @State private var finite: Bool
     @State private var until: Date
     @State private var pickingPlace = false
+    @State private var newSlot = TurkeyCalendar.cal.date(bySettingHour: 22, minute: 0, second: 0, of: .now) ?? .now
     init(item: Reminder) {
         _item = State(initialValue: item)
         _finite = State(initialValue: item.end != nil)
@@ -456,6 +499,48 @@ struct Editor: View {
                         Text("Yapıldı dediğinde görev bir sonraki zamana taşınır.").font(.footnote)
                     }
                 }
+                if item.repeats != nil {
+                    Section {
+                        Picker("Tür", selection: Binding(get: { item.kind ?? .other }, set: { item.kind = $0 })) {
+                            ForEach(RoutineKind.allCases, id: \.self) { Text($0.emoji + " " + $0.title).tag($0) }
+                        }
+                        let slots = (item.times ?? []).sorted()
+                        if !slots.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(slots, id: \.self) { minutes in
+                                        HStack(spacing: 4) {
+                                            Text(String(format: "%02d.%02d", minutes / 60, minutes % 60)).font(.subheadline.bold().monospacedDigit())
+                                            Button { item.times = slots.filter { $0 != minutes } } label: {
+                                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                                            }.buttonStyle(.plain)
+                                        }
+                                        .padding(.horizontal, 10).padding(.vertical, 6)
+                                        .background(accent.opacity(0.25), in: Capsule())
+                                    }
+                                }
+                            }
+                        }
+                        HStack {
+                            DatePicker("Saat ekle", selection: $newSlot, displayedComponents: .hourAndMinute)
+                            Button {
+                                let parts = TurkeyCalendar.cal.dateComponents([.hour, .minute], from: newSlot)
+                                let minutes = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+                                var all = Set(item.times ?? [])
+                                if all.isEmpty {
+                                    let first = TurkeyCalendar.cal.dateComponents([.hour, .minute], from: item.start)
+                                    all.insert((first.hour ?? 9) * 60 + (first.minute ?? 0))
+                                }
+                                all.insert(minutes)
+                                item.times = all.sorted()
+                            } label: { Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(accent) }
+                                .buttonStyle(.plain).accessibilityLabel("Saati ekle")
+                        }
+                        TextField("Adımlar (ör. Temizleyici → Serum → Nemlendirici)", text: Binding(get: { item.steps ?? "" }, set: { item.steps = $0.isEmpty ? nil : $0 }), axis: .vertical)
+                    } header: { Text("Rutin") } footer: {
+                        Text(slots.isEmpty ? "Günde birden fazla kez mi? Saat ekle; her saat için ayrı hatırlatırım." : "Her saat için ayrı hatırlatırım. Adımlar bildirimde görünür.")
+                    }
+                }
                 Section {
                     Toggle(isOn: Binding(get: { item.pinned ?? false }, set: { item.pinned = $0 })) {
                         Label("Bildirim merkezinde sabit tut", systemImage: "pin.fill")
@@ -481,6 +566,12 @@ struct Editor: View {
                         item.end = finite ? until : nil
                         if item.horizon == .later { item.start = .now; item.end = nil; item.repeats = nil; item.important = false }
                         if item.place != nil { item.start = min(item.start, .now); item.alertAt = nil }
+                        if let slots = item.times?.sorted(), !slots.isEmpty, item.repeats != nil {
+                            let cal = TurkeyCalendar.cal
+                            let today = cal.startOfDay(for: .now)
+                            let candidates = slots.map { today.addingTimeInterval(Double($0 * 60)) } + slots.map { today.addingTimeInterval(Double($0 * 60 + 86_400)) }
+                            if let next = candidates.first(where: { $0 > .now }) { item.start = next; item.alertAt = nil }
+                        }
                         do { try board.save(item); dismiss() } catch { board.message = error.localizedDescription }
                     }.disabled(invalid)
                 }

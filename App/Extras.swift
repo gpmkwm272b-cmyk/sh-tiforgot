@@ -666,7 +666,7 @@ enum Tour {
                  text: "Ne zaman olduğunu da yazarsan saati kendim anlarım ve hatırlatırım.",
                  example: "yarın 15.00 dişçi\n30 dk sonra çamaşır"),
         TourPage(icon: "repeat", title: "Rutinler",
-                 text: "Protein tozu, ilaç, yemek… Her gün aynı saatte hatırlatırım. Yapıldı diyene kadar ısrar ederim."),
+                 text: "İlaç, cilt bakımı, spor… Her gün, birkaç günde bir ya da günde birkaç kez (sabah 08.00, akşam 22.00). Adımları yaz, son 7 günü takip et."),
         TourPage(icon: "alarm.fill", title: "Beni uyandır",
                  text: "Bir saat ya da süre seç, gerçek alarm gibi çalsın. Hafta içi her gün tekrarlayabilir, 10 dk erteleyebilirsin."),
         TourPage(icon: "text.viewfinder", title: "Toplantılar",

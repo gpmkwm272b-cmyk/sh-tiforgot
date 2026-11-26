@@ -57,7 +57,10 @@ final class Board: ObservableObject {
     func complete(_ id: UUID) throws {
         items = try Archive.change { items in
             if let i = items.firstIndex(where: { $0.id == id && !$0.done }) {
-                if let next = items[i].advanced(after: .now) { items[i] = next }
+                if var next = items[i].advanced(after: .now) {
+                    next.doneLog = Array(((items[i].doneLog ?? []) + [Date.now]).suffix(120))
+                    items[i] = next
+                }
                 else {
                     items[i].done = true
                     items[i].undoUntil = Date.now.addingTimeInterval(15)

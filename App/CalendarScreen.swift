@@ -200,7 +200,7 @@ struct CalendarScreen: View {
                 Group {
                     if let first = dayTasks.first {
                         HStack(spacing: 2) {
-                            Text(first.title.split(separator: " ").first.map(String.init) ?? first.title).lineLimit(1)
+                            Text((first.kind?.emoji ?? "") + (first.title.split(separator: " ").first.map(String.init) ?? first.title)).lineLimit(1)
                             if dayTasks.count > 1 { Text("+\(dayTasks.count - 1)").fontWeight(.heavy) }
                         }
                         .font(.system(size: 9, weight: .semibold)).foregroundStyle(.black)

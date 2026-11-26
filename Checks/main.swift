@@ -104,3 +104,12 @@ var every3 = Reminder(); every3.title = "Bitki sula"; every3.start = base.adding
 precondition(every3.advanced(after: base)!.start == every3.start.addingTimeInterval(3 * 86_400))
 precondition(every3.repeatTitle == "3 günde bir")
 print("Birkaç günde bir tekrar doğrulandı.")
+var twice = Reminder(); twice.title = "İlaç"; twice.repeats = .daily; twice.times = [8 * 60, 22 * 60]
+twice.start = calendar.date(bySettingHour: 8, minute: 0, second: 0, of: base)!
+let evening = twice.advanced(after: base)!
+precondition(calendar.component(.hour, from: evening.start) == 22 && calendar.isDate(evening.start, inSameDayAs: base))
+let nextMorning = evening.advanced(after: evening.start)!
+precondition(calendar.component(.hour, from: nextMorning.start) == 8 && nextMorning.start > evening.start)
+twice.doneLog = [base, base.addingTimeInterval(-86_400), base.addingTimeInterval(-86_400 * 10)]
+precondition(twice.doneDays(now: base) == 2)
+print("Günde birden fazla saatli rutinler doğrulandı.")
