@@ -26,7 +26,7 @@ struct CalendarScreen: View {
                         Button { moveMonth(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("Sonraki ay")
                     }.buttonStyle(.borderless)
                     if jump { DatePicker("Tarihe git", selection: $board.calendarDate, displayedComponents: .date) }
-                    monthGrid(entries)
+                    monthGrid(entries).listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 4))
                     Button("Bugün") { board.calendarDate = .now }
                 }
                 Section {
@@ -115,9 +115,9 @@ struct CalendarScreen: View {
         let first = cal.dateInterval(of: .month, for: selected)!.start
         let padding = (cal.component(.weekday, from: first) + 5) % 7
         let count = cal.range(of: .day, in: .month, for: first)!.count
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: 7), spacing: 4) {
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 6) {
             ForEach(["Pzt","Sal","Çar","Per","Cum","Cmt","Paz"], id: \.self) { Text($0).font(.caption2) }
-            ForEach(0..<padding, id: \.self) { _ in Color.clear.frame(height: 52) }
+            ForEach(0..<padding, id: \.self) { _ in Color.clear.frame(height: 70) }
             ForEach(0..<count, id: \.self) { index in
                 let date = TurkeyCalendar.offset(first, index)
                 let marks = entries.filter { $0.date <= date && date <= $0.last }
@@ -129,18 +129,18 @@ struct CalendarScreen: View {
                 let hasTask = board.items.contains { occurs($0, on: date) }
                 Button { board.calendarDate = date } label: {
                     VStack(spacing: 1) {
-                        Text(String(index + 1)).font(.body.monospacedDigit())
+                        Text(String(index + 1)).font(.title3.weight(.semibold).monospacedDigit())
                             .foregroundStyle(holiday ? Color.red : Color.primary)
                         VStack(spacing: 0) {
                             ForEach(shown) { mark in
                                 Text(mark.annualID == nil ? TurkeyCalendar.short(mark.title) : mark.title)
-                                    .font(.system(size: 9, weight: mark.annualID == nil ? .medium : .bold))
+                                    .font(.system(size: 10.5, weight: mark.annualID == nil ? .medium : .bold))
                                     .foregroundStyle(mark.annualID != nil ? Color.indigo : (isHoliday(mark) ? Color.red : Color.orange))
                                     .lineLimit(shown.count == 1 ? 2 : 1).minimumScaleFactor(0.6).multilineTextAlignment(.center)
                             }
-                        }.frame(height: 22, alignment: .top)
+                        }.frame(height: 30, alignment: .top)
                         Circle().fill(hasTask ? Color.secondary : Color.clear).frame(width: 4, height: 4)
-                    }.frame(maxWidth: .infinity, minHeight: 52)
+                    }.frame(maxWidth: .infinity, minHeight: 70)
                         .background(date == selected ? Color.indigo.opacity(0.2) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
                 }.buttonStyle(.plain)
                     .accessibilityLabel(Text(date, format: .dateTime.day().month(.wide).year()))
