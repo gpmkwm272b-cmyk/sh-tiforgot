@@ -15,6 +15,7 @@ final class Board: ObservableObject {
     @Published var notificationNote: String?
     @Published private(set) var notes: [NoteList] = []
     @Published var quickAction: String?
+    @Published var openedNote: UUID?
     private var worker: Task<Void, Never>?
     private var dirty = false
 
@@ -81,6 +82,11 @@ final class Board: ObservableObject {
     }
 
     func handle(_ response: UNNotificationResponse) async {
+        if let value = response.notification.request.content.userInfo["note"] as? String, let id = UUID(uuidString: value) {
+            tab = 0
+            openedNote = id
+            return
+        }
         if let stamp = response.notification.request.content.userInfo["calendarDay"] as? NSNumber {
             calendarDate = Date(timeIntervalSince1970: stamp.doubleValue)
             tab = 1
@@ -177,10 +183,37 @@ extension Board {
         var edited = note
         edited.updated = .now
         all.insert(edited, at: 0)
-        do { try NoteStore.write(all); notes = all } catch { message = "Liste kaydedilemedi. " + error.localizedDescription }
+        do { try NoteStore.write(all); notes = all; refresh() } catch { message = "Liste kaydedilemedi. " + error.localizedDescription }
     }
     func deleteNote(_ id: UUID) {
         let all = notes.filter { $0.id != id }
-        do { try NoteStore.write(all); notes = all } catch { message = error.localizedDescription }
+        do { try NoteStore.write(all); notes = all; refresh() } catch { message = error.localizedDescription }
+    }
+}
+
+extension Board {
+    /// Brings a finished or expired task back to the lists.
+    func restore(_ id: UUID) {
+        do {
+            items = try Archive.change { all in
+                if let i = all.firstIndex(where: { $0.id == id }) {
+                    all[i].done = false
+                    all[i].undoUntil = nil
+                    if let end = all[i].end, end <= .now { all[i].end = nil }
+                }
+                return nil
+            }
+            WidgetCenter.shared.reloadAllTimelines()
+            refresh()
+        } catch { message = error.localizedDescription }
+    }
+
+    /// Permanently removes tasks from the archive.
+    func erase(_ ids: Set<UUID>) {
+        do {
+            items = try Archive.change { all in all.removeAll { ids.contains($0.id) }; return nil }
+            WidgetCenter.shared.reloadAllTimelines()
+            refresh()
+        } catch { message = error.localizedDescription }
     }
 }

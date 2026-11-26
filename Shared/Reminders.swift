@@ -86,6 +86,18 @@ enum Archive {
 }
 
 #if MAIN_APP || SHARE_EXTENSION
+enum NoteStore {
+    static func location() throws -> URL {
+        try Archive.location().deletingLastPathComponent().appendingPathComponent("notes.json")
+    }
+    static func read() throws -> [NoteList] {
+        do { return try JSONDecoder().decode([NoteList].self, from: Data(contentsOf: location())) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [] }
+    }
+    static func write(_ notes: [NoteList]) throws {
+        try JSONEncoder().encode(notes).write(to: location(), options: .atomic)
+    }
+}
 extension CalendarPreferences {
     static func location() throws -> URL {
         try Archive.location().deletingLastPathComponent().appendingPathComponent("calendar.json")

@@ -309,4 +309,7 @@ struct NoteList: Codable, Equatable, Identifiable {
     var title = ""
     var body = ""
     var updated = Date()
+    var remindAt: Date?
+    var place: Place?
+    var onLeave: Bool?
 }

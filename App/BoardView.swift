@@ -62,6 +62,7 @@ struct BoardView: View {
     @State private var reading = false
     @State private var newNote: NoteList?
     @State private var showTour = false
+    @State private var clearing = false
     @AppStorage("tourSeen") private var toured = false
     var body: some View {
         NavigationStack {
@@ -132,15 +133,28 @@ struct BoardView: View {
                     if !history.isEmpty {
                         DisclosureGroup("Geçmiş (\(history.count))", isExpanded: $showArchive) {
                             ForEach(history) { item in
-                                HStack {
+                                HStack(spacing: 10) {
                                     Image(systemName: item.done ? "checkmark.circle.fill" : "clock")
                                         .foregroundStyle(item.done ? accent : .secondary)
-                                    Text(item.title).strikethrough(item.done).foregroundStyle(.secondary)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(item.title).strikethrough(item.done).foregroundStyle(.secondary).lineLimit(1)
+                                        Text(item.done ? "Yapıldı" : "Süresi doldu").font(.caption2).foregroundStyle(.tertiary)
+                                    }
                                     Spacer()
-                                    if item.canUndo(at: tick) {
-                                        Button("Geri al") { undo(item.id) }.font(.footnote.bold())
-                                    } else { Text(item.done ? "Yapıldı" : "Süresi doldu").font(.caption).foregroundStyle(.secondary) }
-                                }.padding(.vertical, 6)
+                                    Menu {
+                                        Button { board.restore(item.id) } label: { Label("Geri yükle", systemImage: "arrow.uturn.backward") }
+                                        Button(role: .destructive) { board.erase([item.id]) } label: { Label("Tamamen sil", systemImage: "trash") }
+                                    } label: {
+                                        Image(systemName: "ellipsis.circle").font(.title3).foregroundStyle(.secondary)
+                                            .frame(width: 36, height: 36)
+                                    }.accessibilityLabel("\(item.title) için seçenekler")
+                                }.padding(.vertical, 4)
+                            }
+                            Button(role: .destructive) { clearing = true } label: {
+                                Label("Geçmişi temizle", systemImage: "trash").font(.subheadline.bold())
+                            }.padding(.top, 6)
+                            .confirmationDialog("Geçmişteki \(history.count) görev kalıcı olarak silinsin mi?", isPresented: $clearing, titleVisibility: .visible) {
+                                Button("Hepsini sil", role: .destructive) { board.erase(Set(history.map(\.id))) }
                             }
                         }.font(.headline).padding(16)
                             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
@@ -162,6 +176,11 @@ struct BoardView: View {
             }
             .sheet(isPresented: $showWake) { WakeSheet() }
             .sheet(item: $newNote) { NoteEditor(note: $0) }
+            .onChange(of: board.openedNote) { _, id in
+                guard let id else { return }
+                board.openedNote = nil
+                newNote = board.notes.first { $0.id == id }
+            }
             .onChange(of: board.quickAction, initial: true) { _, action in
                 guard let action else { return }
                 board.quickAction = nil

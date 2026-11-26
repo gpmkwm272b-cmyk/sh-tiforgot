@@ -367,18 +367,6 @@ final class PhoneCalendar: ObservableObject {
 
 // MARK: - Note lists
 
-enum NoteStore {
-    static func location() throws -> URL {
-        try Archive.location().deletingLastPathComponent().appendingPathComponent("notes.json")
-    }
-    static func read() throws -> [NoteList] {
-        do { return try JSONDecoder().decode([NoteList].self, from: Data(contentsOf: location())) }
-        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [] }
-    }
-    static func write(_ notes: [NoteList]) throws {
-        try JSONEncoder().encode(notes).write(to: location(), options: .atomic)
-    }
-}
 
 struct NotesSection: View {
     @EnvironmentObject private var board: Board
@@ -403,7 +391,15 @@ struct NotesSection: View {
                             HStack(spacing: 12) {
                                 Image(systemName: "list.bullet.rectangle.fill").font(.title3).foregroundStyle(accent)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(note.title.isEmpty ? "Adsız liste" : note.title).font(.headline).foregroundStyle(.primary)
+                                    HStack(spacing: 6) {
+                                        Text(note.title.isEmpty ? "Adsız liste" : note.title).font(.headline).foregroundStyle(.primary)
+                                        if let place = note.place {
+                                            Label(place.name, systemImage: "mappin").font(.caption2.bold()).foregroundStyle(accent)
+                                        } else if let at = note.remindAt, at > .now {
+                                            Label { Text(at, format: .dateTime.day().month().hour().minute()) } icon: { Image(systemName: "bell.fill") }
+                                                .font(.caption2.bold()).foregroundStyle(accent)
+                                        }
+                                    }
                                     if !expanded {
                                         Text(note.body.replacingOccurrences(of: "\n", with: " · "))
                                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -439,7 +435,44 @@ struct NoteEditor: View {
     @State private var note: NoteList
     @State private var deleting = false
     @FocusState private var bodyFocused: Bool
+    @State private var pickingPlace = false
     init(note: NoteList) { _note = State(initialValue: note) }
+
+    private var reminderBar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let place = note.place {
+                HStack {
+                    Label(place.name, systemImage: "mappin.circle.fill").font(.subheadline.bold())
+                    Spacer()
+                    Button { note.place = nil; note.onLeave = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                }
+                Picker("Ne zaman", selection: Binding(get: { note.onLeave ?? false }, set: { note.onLeave = $0 })) {
+                    Text("Varınca").tag(false)
+                    Text("Ayrılınca").tag(true)
+                }.pickerStyle(.segmented)
+            } else if note.remindAt != nil {
+                HStack {
+                    DatePicker("🔔 Hatırlat", selection: Binding(get: { note.remindAt ?? .now }, set: { note.remindAt = $0 }))
+                        .font(.subheadline.bold())
+                    Button { note.remindAt = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                }
+            } else {
+                HStack(spacing: 10) {
+                    Image(systemName: "bell").foregroundStyle(.secondary)
+                    Text("Hatırlat").font(.subheadline.bold())
+                    Spacer()
+                    Button {
+                        let cal = TurkeyCalendar.cal
+                        note.remindAt = cal.nextDate(after: .now, matching: DateComponents(hour: 18, minute: 0), matchingPolicy: .nextTime)
+                    } label: { Label("Saat", systemImage: "clock") }
+                    Button { pickingPlace = true } label: { Label("Konum", systemImage: "mappin") }
+                }.buttonStyle(.bordered).buttonBorderShape(.capsule)
+            }
+        }
+        .padding(14)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal, 16).padding(.bottom, 8)
+    }
 
     var body: some View {
         NavigationStack {
@@ -456,7 +489,9 @@ struct NoteEditor: View {
                                 .padding(.horizontal, 20).padding(.top, 8).allowsHitTesting(false)
                         }
                     }
+                reminderBar
             }
+            .sheet(isPresented: $pickingPlace) { PlacePicker { note.place = $0; note.remindAt = nil; if note.onLeave == nil { note.onLeave = false } } }
             .navigationTitle("Liste").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
@@ -639,9 +674,13 @@ enum Tour {
         TourPage(icon: "mappin.and.ellipse", title: "Bir yere varınca",
                  text: "“İşten çıkınca yemeğini al” gibi. Saat yerine bir yere varınca ya da ayrılınca hatırlatırım."),
         TourPage(icon: "list.bullet.rectangle.fill", title: "Listeler",
-                 text: "Market, hediye fikirleri, okunacaklar… Serbestçe yaz, basınca açılsın."),
+                 text: "Market, hediye fikirleri, okunacaklar… Serbestçe yaz, basınca açılsın. İstersen bir saatte ya da markete varınca listeyi bildirimle gösteririm."),
+        TourPage(icon: "clock.arrow.circlepath", title: "Ertele, uğraşma",
+                 text: "Bildirime basılı tut: 10 dk, 1 saat, akşam 20.00 ya da yarın sabah. Uygulamayı açmana gerek yok."),
+        TourPage(icon: "tray.full.fill", title: "Geçmiş",
+                 text: "Yaptığın işler Geçmiş’te durur. ⋯ ile geri yükle ya da tamamen sil."),
         TourPage(icon: "calendar", title: "Takvim ve özel günler",
-                 text: "Bayramlar, tatiller ve senin eklediğin doğum günleri. Doğum günlerini 2 gün ve 1 gün önce hatırlatırım."),
+                 text: "Bayramlar, tatiller, doğum günlerin ve görevlerin tek takvimde. Doğum günlerini 2 gün ve 1 gün önce, pazar akşamı da haftanın özetini hatırlatırım."),
         TourPage(icon: "pin.fill", title: "Hep gözünün önünde",
                  text: "Bir görevi bildirim merkezine sabitle. Kontrol Merkezi’ne düğme ekle ya da Siri’ye “Shit I Forgot görev ekle” de."),
         TourPage(icon: "externaldrive.fill", title: "Kayıtların sende",

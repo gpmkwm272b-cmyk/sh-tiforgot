@@ -70,6 +70,43 @@ struct PlaceNotice {
                                      trigger: UNLocationNotificationTrigger(region: region, repeats: item.repeats != nil))
     }
 }
+/// A reminder attached to a note list; the notification shows the list itself.
+struct NoteNotice {
+    let note: NoteList
+    var key: String {
+        var parts = ["note", note.id.uuidString, note.title, String(note.body.hashValue)]
+        if let at = note.remindAt { parts.append(String(Int(at.timeIntervalSince1970))) }
+        if let place = note.place { parts += [place.id.uuidString, (note.onLeave ?? false) ? "leave" : "arrive"] }
+        return parts.joined(separator: "|")
+    }
+
+    static func all(now: Date) -> [NoteNotice] {
+        ((try? NoteStore.read()) ?? []).filter { ($0.remindAt ?? .distantPast) > now || $0.place != nil }.map(NoteNotice.init)
+    }
+
+    func request() -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = "📝 " + (note.title.isEmpty ? "Listen" : note.title)
+        content.body = note.body.isEmpty ? "Listeni kontrol et." : note.body
+        content.sound = .default
+        content.userInfo = ["note": note.id.uuidString]
+        let trigger: UNNotificationTrigger
+        if let place = note.place {
+            let leave = note.onLeave ?? false
+            let region = CLCircularRegion(center: CLLocationCoordinate2D(latitude: place.latitude, longitude: place.longitude),
+                                          radius: place.radius, identifier: key)
+            region.notifyOnEntry = !leave
+            region.notifyOnExit = leave
+            trigger = UNLocationNotificationTrigger(region: region, repeats: true)
+        } else {
+            var when = TurkeyCalendar.cal.dateComponents([.year, .month, .day, .hour, .minute], from: note.remindAt ?? .now)
+            when.timeZone = TurkeyCalendar.cal.timeZone
+            trigger = UNCalendarNotificationTrigger(dateMatching: when, repeats: false)
+        }
+        return UNNotificationRequest(identifier: key, content: content, trigger: trigger)
+    }
+}
+
 extension AlertPlan.Event {
     func request() -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
@@ -205,13 +242,17 @@ extension AlertPlan {
             let allowed = [.authorized, .provisional, .ephemeral].contains(permission)
             let pending = await center.pendingNotificationRequests()
             let places = PlaceNotice.all(items, now: now)
-            let desired = Set(allowed ? plan.events.map(\.key) + dayNotices.map(\.key) + places.map(\.key) : [])
+            let noteNotices = NoteNotice.all(now: now)
+            let desired = Set(allowed ? plan.events.map(\.key) + dayNotices.map(\.key) + places.map(\.key) + noteNotices.map(\.key) : [])
             center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { !desired.contains($0) })
             let installed = Set(pending.map(\.identifier))
             var failed: [String] = []
             if allowed {
                 for notice in dayNotices where !installed.contains(notice.key) {
                     do { try await center.add(notice.request()) } catch { failed.append(contentsOf: notice.titles) }
+                }
+                for notice in noteNotices where !installed.contains(notice.key) {
+                    do { try await center.add(notice.request()) } catch { failed.append(notice.note.title) }
                 }
                 for notice in places where !installed.contains(notice.key) {
                     do { try await center.add(notice.request()) } catch { failed.append(notice.item.title) }
