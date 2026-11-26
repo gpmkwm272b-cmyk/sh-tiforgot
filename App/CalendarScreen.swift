@@ -123,17 +123,22 @@ struct CalendarScreen: View {
                 let marks = entries.filter { $0.date <= date && date <= $0.last }
                 let isHoliday = { (d: CalendarDay) in d.kind == "Resmî tatil" || d.kind.hasPrefix("Yarım gün") }
                 let holiday = marks.contains(where: isHoliday)
-                let main = marks.first(where: isHoliday) ?? marks.first
+                // Personal days first so a birthday is never hidden behind a holiday.
+                let shown = Array((marks.filter { $0.annualID != nil } + marks.filter(isHoliday) +
+                                   marks.filter { $0.annualID == nil && !isHoliday($0) }).prefix(2))
                 let hasTask = board.items.contains { occurs($0, on: date) }
                 Button { board.calendarDate = date } label: {
                     VStack(spacing: 1) {
                         Text(String(index + 1)).font(.body.monospacedDigit())
                             .foregroundStyle(holiday ? Color.red : Color.primary)
-                        Text(main.map { $0.annualID == nil ? TurkeyCalendar.short($0.title) : $0.title } ?? " ")
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(holiday ? Color.red : Color.indigo)
-                            .lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.center)
-                            .frame(height: 22, alignment: .top)
+                        VStack(spacing: 0) {
+                            ForEach(shown) { mark in
+                                Text(mark.annualID == nil ? TurkeyCalendar.short(mark.title) : mark.title)
+                                    .font(.system(size: 9, weight: mark.annualID == nil ? .medium : .bold))
+                                    .foregroundStyle(mark.annualID != nil ? Color.indigo : (isHoliday(mark) ? Color.red : Color.orange))
+                                    .lineLimit(shown.count == 1 ? 2 : 1).minimumScaleFactor(0.6).multilineTextAlignment(.center)
+                            }
+                        }.frame(height: 22, alignment: .top)
                         Circle().fill(hasTask ? Color.secondary : Color.clear).frame(width: 4, height: 4)
                     }.frame(maxWidth: .infinity, minHeight: 52)
                         .background(date == selected ? Color.indigo.opacity(0.2) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
