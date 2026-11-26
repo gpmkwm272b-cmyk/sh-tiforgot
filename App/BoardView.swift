@@ -61,6 +61,8 @@ struct BoardView: View {
     @State private var pendingPhoto: Data?
     @State private var reading = false
     @State private var newNote: NoteList?
+    @State private var showTour = false
+    @AppStorage("tourSeen") private var toured = false
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -171,7 +173,14 @@ struct BoardView: View {
                 }
             }
             .sheet(isPresented: $showSettings) { SettingsSheet() }
-            .toolbar { Button { showSettings = true } label: { Image(systemName: "gearshape.fill").foregroundStyle(.secondary) }.accessibilityLabel("Ayarlar") }
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { showTour = true } label: { Image(systemName: "questionmark.circle.fill").foregroundStyle(.secondary) }.accessibilityLabel("Nasıl kullanılır")
+                    Button { showSettings = true } label: { Image(systemName: "gearshape.fill").foregroundStyle(.secondary) }.accessibilityLabel("Ayarlar")
+                }
+            }
+            .fullScreenCover(isPresented: $showTour) { TourView { toured = true } }
+            .onAppear { if !toured { showTour = true } }
             .sheet(item: $newAnnual) { AnnualEditor(day: $0) }
             .sheet(item: $edit) { item in
                 if item.meeting == true {

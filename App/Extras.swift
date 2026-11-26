@@ -612,3 +612,95 @@ struct PlacePicker: View {
         }
     }
 }
+
+// MARK: - Welcome tour
+
+struct TourPage: Identifiable {
+    let id = UUID()
+    let icon: String
+    let title: String
+    let text: String
+    var example: String? = nil
+}
+
+enum Tour {
+    static let pages: [TourPage] = [
+        TourPage(icon: "hand.wave.fill", title: "Hoş geldiniz",
+                 text: "Unuttuğun her şey için tek yer. Birkaç sayfada neler yapabileceğini göstereyim."),
+        TourPage(icon: "pencil.line", title: "Yaz, gerisini bana bırak",
+                 text: "Ne zaman olduğunu da yazarsan saati kendim anlarım ve hatırlatırım.",
+                 example: "yarın 15.00 dişçi\n30 dk sonra çamaşır"),
+        TourPage(icon: "repeat", title: "Günlük işler",
+                 text: "Protein tozu, ilaç, yemek… Her gün aynı saatte hatırlatırım. Yapıldı diyene kadar ısrar ederim."),
+        TourPage(icon: "alarm.fill", title: "Beni uyandır",
+                 text: "Bir saat ya da süre seç, gerçek alarm gibi çalsın. Hafta içi her gün tekrarlayabilir, 10 dk erteleyebilirsin."),
+        TourPage(icon: "text.viewfinder", title: "Toplantılar",
+                 text: "Davetin ekran görüntüsünü ver; bağlantıyı ve saati okurum. Sabah özet, 30 dk önce uyarı gelir."),
+        TourPage(icon: "mappin.and.ellipse", title: "Bir yere varınca",
+                 text: "“İşten çıkınca yemeğini al” gibi. Saat yerine bir yere varınca ya da ayrılınca hatırlatırım."),
+        TourPage(icon: "list.bullet.rectangle.fill", title: "Listeler",
+                 text: "Market, hediye fikirleri, okunacaklar… Serbestçe yaz, basınca açılsın."),
+        TourPage(icon: "calendar", title: "Takvim ve özel günler",
+                 text: "Bayramlar, tatiller ve senin eklediğin doğum günleri. Doğum günlerini 2 gün ve 1 gün önce hatırlatırım."),
+        TourPage(icon: "pin.fill", title: "Hep gözünün önünde",
+                 text: "Bir görevi bildirim merkezine sabitle. Kontrol Merkezi’ne düğme ekle ya da Siri’ye “Shit I Forgot görev ekle” de."),
+        TourPage(icon: "externaldrive.fill", title: "Kayıtların sende",
+                 text: "Her şey sadece bu telefonda durur. Ayarlar’dan yedek alıp iCloud Drive’a koyabilirsin.")
+    ]
+}
+
+struct TourView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var index = 0
+    var finish: () -> Void = {}
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                Button("Geç") { close() }.font(.subheadline.bold()).foregroundStyle(.secondary)
+                    .opacity(index == Tour.pages.count - 1 ? 0 : 1)
+            }.padding(.horizontal, 24).padding(.top, 16)
+            TabView(selection: $index) {
+                ForEach(Array(Tour.pages.enumerated()), id: \.offset) { offset, page in
+                    VStack(spacing: 22) {
+                        Spacer()
+                        if offset == 0 {
+                            Image("Logo").resizable().scaledToFit().frame(maxWidth: 280)
+                        }
+                        Image(systemName: page.icon).font(.system(size: 44, weight: .bold)).foregroundStyle(.black)
+                            .frame(width: 96, height: 96).background(accent, in: RoundedRectangle(cornerRadius: 28))
+                        Text(page.title).font(.title.bold()).multilineTextAlignment(.center)
+                        Text(page.text).font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let example = page.example {
+                            Text(example).font(.callout.monospaced()).multilineTextAlignment(.center)
+                                .padding(14).frame(maxWidth: .infinity)
+                                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+                        }
+                        Spacer()
+                        Spacer()
+                    }.padding(.horizontal, 32).tag(offset)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            HStack(spacing: 6) {
+                ForEach(0..<Tour.pages.count, id: \.self) { i in
+                    Capsule().fill(i == index ? accent : Color(.tertiarySystemFill))
+                        .frame(width: i == index ? 22 : 7, height: 7)
+                }
+            }.animation(.snappy, value: index).padding(.bottom, 20)
+            Button {
+                if index < Tour.pages.count - 1 { withAnimation { index += 1 } } else { close() }
+            } label: {
+                Text(index == 0 ? "Başlayalım" : (index == Tour.pages.count - 1 ? "Hadi başlayalım" : "Devam"))
+                    .font(.headline).foregroundStyle(.black)
+                    .frame(maxWidth: .infinity).padding(.vertical, 16)
+                    .background(accent, in: RoundedRectangle(cornerRadius: 18))
+            }.padding(.horizontal, 24).padding(.bottom, 24)
+        }
+        .background(Color(.systemBackground))
+    }
+
+    private func close() { finish(); dismiss() }
+}
