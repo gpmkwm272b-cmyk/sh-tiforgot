@@ -4,6 +4,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import UserNotifications
 import WidgetKit
+import Vision
 
 struct MeetingForm: View {
     @State private var item: Reminder
@@ -17,6 +18,7 @@ struct MeetingForm: View {
     @State private var saving = false
     @State private var error: String?
     @State private var savedNotice: String?
+    @State private var readNote: String?
     let invitation: Invitation?
     @State private var meetingTime: Date
     @State private var visibleLead: Int
@@ -25,7 +27,10 @@ struct MeetingForm: View {
     let finish: () -> Void
     let cancel: () -> Void
 
-    init(item: Reminder, confirmed: Bool, invitation: Invitation? = nil, finish: @escaping () -> Void, cancel: @escaping () -> Void) {
+    init(item: Reminder, confirmed: Bool, invitation: Invitation? = nil, photo: Data? = nil, finish: @escaping () -> Void, cancel: @escaping () -> Void) {
+        var item = item
+        if photo != nil { item.photoID = UUID() }
+        _imageData = State(initialValue: photo)
         _item = State(initialValue: item)
         _urlText = State(initialValue: item.link?.absoluteString ?? "")
         _finite = State(initialValue: item.end != nil)
@@ -35,7 +40,7 @@ struct MeetingForm: View {
         _meetingTime = State(initialValue: item.eventTime)
         _visibleLead = State(initialValue: max(0, Int(item.eventTime.timeIntervalSince(item.start) / 60)))
         _alertLead = State(initialValue: max(0, Int(item.eventTime.timeIntervalSince(item.alertAt ?? item.start) / 60)))
-        _linkConfirmed = State(initialValue: (invitation?.links.count ?? 0) < 2)
+        _linkConfirmed = State(initialValue: (invitation?.links.count ?? 0) < 2 || item.link != nil)
         self.finish = finish
         self.cancel = cancel
     }
@@ -48,8 +53,48 @@ struct MeetingForm: View {
         item.meetingAt = event
         item.start = event.addingTimeInterval(-1800)
         item.alertAt = event.addingTimeInterval(-600)
-        if invitation.links.count == 1 { item.link = invitation.links[0] }
+        if let link = meetingLink(invitation.links) { item.link = link }
         return (item, invitation)
+    }
+
+    /// Prefers a known video-call address; otherwise only an unambiguous single link.
+    static func meetingLink(_ links: [URL]) -> URL? {
+        let hosts = ["zoom.us", "meet.google.com", "teams.microsoft.com", "teams.live.com", "webex.com",
+                     "whereby.com", "meet.jit.si", "gotomeeting.com", "skype.com", "facetime.apple.com", "discord.gg"]
+        return links.first { link in hosts.contains { (link.host ?? "").lowercased().hasSuffix($0) } }
+            ?? (links.count == 1 ? links[0] : nil)
+    }
+
+    /// Shrinks a picked image to a stored JPEG.
+    static func jpeg(from raw: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(raw as CFData, nil),
+              let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1024
+              ] as CFDictionary) else { return nil }
+        return UIImage(cgImage: thumb).jpegData(compressionQuality: 0.8)
+    }
+
+    /// Reads the text in a screenshot on the device (no network).
+    static func readText(from raw: Data) async -> String {
+        guard let source = CGImageSourceCreateWithData(raw as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 2400
+              ] as CFDictionary) else { return "" }
+        return await withCheckedContinuation { continuation in
+            let request = VNRecognizeTextRequest { request, _ in
+                let lines = (request.results as? [VNRecognizedTextObservation] ?? []).compactMap { $0.topCandidates(1).first?.string }
+                continuation.resume(returning: lines.joined(separator: "\n"))
+            }
+            request.recognitionLevel = .accurate
+            request.recognitionLanguages = ["tr-TR", "en-US"]
+            request.usesLanguageCorrection = false
+            do { try VNImageRequestHandler(cgImage: image).perform([request]) }
+            catch { continuation.resume(returning: "") }
+        }
     }
 
     var url: URL? {
@@ -116,7 +161,11 @@ struct MeetingForm: View {
                     PhotosPicker(selection: $selection, matching: .images) {
                         Label(item.photoID == nil ? "Fotoğraf seç" : "Fotoğrafı değiştir", systemImage: "photo")
                     }
-                    if loading { ProgressView() }
+                    if loading { ProgressView("Fotoğraf okunuyor…") }
+                    if let readNote { Label(readNote, systemImage: "text.viewfinder").font(.footnote) }
+                    else if item.photoID == nil {
+                        Text("Toplantı davetinin ekran görüntüsünü seçersen bağlantıyı ve saati otomatik okurum.").font(.footnote).foregroundStyle(.secondary)
+                    }
                     if item.photoID != nil {
                         Button("Fotoğrafı kaldır", role: .destructive) {
                             selection = nil; imageData = nil; item.photoID = nil
@@ -157,15 +206,18 @@ struct MeetingForm: View {
                 loading = true
                 do {
                     guard let raw = try await selection.loadTransferable(type: Data.self),
-                          let source = CGImageSourceCreateWithData(raw as CFData, nil),
-                          let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                            kCGImageSourceCreateThumbnailFromImageAlways: true,
-                            kCGImageSourceCreateThumbnailWithTransform: true,
-                            kCGImageSourceThumbnailMaxPixelSize: 1024
-                          ] as CFDictionary),
-                          let jpeg = UIImage(cgImage: thumb).jpegData(compressionQuality: 0.8) else { throw CocoaError(.fileReadCorruptFile) }
+                          let jpeg = Self.jpeg(from: raw) else { throw CocoaError(.fileReadCorruptFile) }
+                    let found = Invitation(await Self.readText(from: raw))
                     try Task.checkCancellation()
                     imageData = jpeg; item.photoID = UUID(); error = nil
+                    var notes: [String] = []
+                    if urlText.isEmpty, let link = Self.meetingLink(found.links) {
+                        urlText = link.absoluteString; linkConfirmed = true; notes.append("bağlantı")
+                    }
+                    if let date = found.dates.first ?? found.day, invitation?.dates.isEmpty ?? true {
+                        meetingTime = date; confirmed = found.dates.count == 1; notes.append("saat")
+                    }
+                    readNote = notes.isEmpty ? "Fotoğrafta bağlantı ya da saat bulunamadı." : "Fotoğraftan " + notes.joined(separator: " ve ") + " okundu, kontrol et."
                 } catch { if !Task.isCancelled { self.error = "Fotoğraf yüklenemedi. Yeniden seçebilirsin." } }
                 if !Task.isCancelled { loading = false }
             }

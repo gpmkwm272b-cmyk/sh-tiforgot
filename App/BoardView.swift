@@ -1,5 +1,6 @@
 import SwiftUI
 import UserNotifications
+import PhotosUI
 
 #if canImport(AlarmKit)
 import AlarmKit
@@ -56,6 +57,9 @@ struct BoardView: View {
     @FocusState private var quickFocused: Bool
     @State private var showWake = false
     @State private var showSettings = false
+    @State private var photoPick: PhotosPickerItem?
+    @State private var pendingPhoto: Data?
+    @State private var reading = false
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -71,17 +75,21 @@ struct BoardView: View {
                         tile("Beni uyandır", "alarm.fill") { showWake = true }
                         tile("Toplantı", "video.fill") {
                             let (draft, _) = MeetingForm.draft("")
-                            invitation = nil
+                            invitation = nil; pendingPhoto = nil
                             edit = draft
                         }
                         tile("Yıllık gün", "gift.fill") { newAnnual = AnnualDay() }
-                        PasteButton(payloadType: String.self) { strings in
-                            let (item, parsed) = MeetingForm.draft(strings.joined(separator: "\n"))
-                            invitation = parsed
-                            edit = item
-                        }.labelStyle(.titleAndIcon).buttonBorderShape(.roundedRectangle(radius: 18))
-                            .tint(.primary).frame(maxWidth: .infinity, minHeight: 64)
+                        PhotosPicker(selection: $photoPick, matching: .images) {
+                            tileLabel(reading ? "Okunuyor…" : "Fotoğraftan", "text.viewfinder")
+                        }.buttonStyle(.plain)
                     }
+                    PasteButton(payloadType: String.self) { strings in
+                        let (item, parsed) = MeetingForm.draft(strings.joined(separator: "\n"))
+                        invitation = parsed
+                        pendingPhoto = nil
+                        edit = item
+                    }.labelStyle(.titleAndIcon).buttonBorderShape(.capsule).tint(.secondary)
+                        .frame(maxWidth: .infinity)
                     if let note = board.notificationNote {
                         HStack(alignment: .top, spacing: 12) {
                             Image(systemName: "bell.badge.fill").foregroundStyle(accent).font(.title3)
@@ -136,7 +144,7 @@ struct BoardView: View {
             .sheet(item: $newAnnual) { AnnualEditor(day: $0) }
             .sheet(item: $edit) { item in
                 if item.meeting == true {
-                    MeetingForm(item: item, confirmed: invitation.map { $0.dates.count == 1 } ?? true, invitation: invitation, finish: { edit = nil; board.load() }, cancel: { edit = nil })
+                    MeetingForm(item: item, confirmed: invitation.map { $0.dates.count == 1 } ?? true, invitation: invitation, photo: pendingPhoto, finish: { edit = nil; pendingPhoto = nil; board.load() }, cancel: { edit = nil; pendingPhoto = nil })
                 } else { Editor(item: item) }
             }
             .onChange(of: board.openedItem, initial: true) { _, opened in
@@ -148,6 +156,7 @@ struct BoardView: View {
             .alert("sh.tiforgot", isPresented: Binding(get: { board.tab == 0 && board.message != nil }, set: { if !$0 { board.message = nil } })) {
                 Button("Tamam") { board.message = nil }
             } message: { Text(board.message ?? "") }
+            .task(id: photoPick) { if let photoPick { await readScreenshot(photoPick) } }
             .task(id: board.items) {
                 while !Task.isCancelled {
                     tick = .now
@@ -205,15 +214,30 @@ struct BoardView: View {
     }
 
     func tile(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: icon).font(.headline).foregroundStyle(.black)
-                    .frame(width: 34, height: 34).background(accent, in: RoundedRectangle(cornerRadius: 10))
-                Text(title).font(.subheadline.bold()).foregroundStyle(.primary)
-                Spacer(minLength: 0)
-            }.padding(12).frame(maxWidth: .infinity, minHeight: 64)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
-        }.buttonStyle(.plain)
+        Button(action: action) { tileLabel(title, icon) }.buttonStyle(.plain)
+    }
+
+    func tileLabel(_ title: String, _ icon: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).font(.headline).foregroundStyle(.black)
+                .frame(width: 34, height: 34).background(accent, in: RoundedRectangle(cornerRadius: 10))
+            Text(title).font(.subheadline.bold()).foregroundStyle(.primary)
+            Spacer(minLength: 0)
+        }.padding(12).frame(maxWidth: .infinity, minHeight: 64)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    /// Reads a meeting screenshot and opens the form with link, time and photo filled in.
+    func readScreenshot(_ pick: PhotosPickerItem) async {
+        reading = true
+        defer { reading = false; photoPick = nil }
+        guard let raw = try? await pick.loadTransferable(type: Data.self) else {
+            board.message = "Fotoğraf açılamadı."; return
+        }
+        let (item, parsed) = MeetingForm.draft(await MeetingForm.readText(from: raw))
+        pendingPhoto = MeetingForm.jpeg(from: raw)
+        invitation = parsed
+        edit = item
     }
 
     func undo(_ id: UUID) {

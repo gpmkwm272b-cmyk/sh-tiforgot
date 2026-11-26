@@ -12,9 +12,19 @@ final class ShareViewController: UIViewController {
         spinner.startAnimating()
         Task {
             var parts: [String] = []
+            var photo: Data?
             for input in extensionContext?.inputItems as? [NSExtensionItem] ?? [] {
                 if let text = input.attributedContentText?.string { parts.append(text) }
                 for provider in input.attachments ?? [] {
+                    if photo == nil, provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                        let value = try? await provider.loadItem(forTypeIdentifier: UTType.image.identifier, options: nil)
+                        let raw = (value as? Data) ?? (value as? URL).flatMap { try? Data(contentsOf: $0) }
+                            ?? (value as? UIImage)?.jpegData(compressionQuality: 0.9)
+                        if let raw {
+                            photo = MeetingForm.jpeg(from: raw)
+                            parts.append(await MeetingForm.readText(from: raw))
+                        }
+                    }
                     for type in [UTType.plainText, .url] where provider.hasItemConformingToTypeIdentifier(type.identifier) {
                         let value = try? await provider.loadItem(forTypeIdentifier: type.identifier, options: nil)
                         if let text = value as? String { parts.append(text) }
@@ -25,7 +35,7 @@ final class ShareViewController: UIViewController {
             }
             let unique = parts.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
             let (item, invitation) = MeetingForm.draft(unique.joined(separator: "\n"))
-            let form = MeetingForm(item: item, confirmed: invitation.dates.count == 1, invitation: invitation, finish: { [weak self] in
+            let form = MeetingForm(item: item, confirmed: invitation.dates.count == 1, invitation: invitation, photo: photo, finish: { [weak self] in
                 self?.extensionContext?.completeRequest(returningItems: nil)
             }, cancel: { [weak self] in
                 self?.extensionContext?.cancelRequest(withError: CocoaError(.userCancelled))
