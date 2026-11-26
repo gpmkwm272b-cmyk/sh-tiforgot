@@ -150,9 +150,6 @@ struct MeetingForm: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .onChange(of: urlText) { _, _ in linkConfirmed = true }
                     if !urlText.isEmpty && url == nil { Text("Geçerli bir toplantı bağlantısı gir.").font(.caption) }
-                    Picker("Liste", selection: $item.horizon) {
-                        ForEach(Horizon.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
                 }
                 Section("Toplantı fotoğrafı") {
                     if let displayImage {

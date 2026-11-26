@@ -2,7 +2,7 @@ import Foundation
 
 enum Horizon: String, Codable, CaseIterable {
     case near, later
-    var title: String { self == .near ? "Yakın zamanda" : "Uzun vadede" }
+    var title: String { self == .near ? "Bugün" : "Bir ara" }
 }
 
 struct Reminder: Identifiable, Codable, Equatable {

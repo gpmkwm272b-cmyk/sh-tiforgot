@@ -110,12 +110,16 @@ struct BoardView: View {
                         }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
                             .background(accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 18))
                     }
-                    ForEach(Horizon.allCases, id: \.self) { horizon in
-                        section(horizon.title, Archive.visible(board.items, horizon, at: tick),
-                                empty: horizon == .near ? "Şu an yakın bir işin yok." : "Uzun vadeli listen boş.")
-                    }
-                    let scheduled = board.items.filter { !$0.done && $0.start > tick }.sorted { $0.start < $1.start }
-                    if !scheduled.isEmpty { section("Planlananlar", scheduled, empty: "") }
+                    let open = board.items.filter { !$0.done && ($0.end ?? .distantFuture) > tick }
+                    let timed = open.filter { $0.horizon == .near }
+                    let isToday = { (r: Reminder) in r.start <= tick || TurkeyCalendar.cal.isDateInToday(r.eventTime) }
+                    section("Bugün", timed.filter(isToday).sorted {
+                        $0.important != $1.important ? $0.important : $0.eventTime < $1.eventTime
+                    }, empty: "Bugün için bir işin yok. 🎉")
+                    let upcoming = timed.filter { !isToday($0) }.sorted { $0.eventTime < $1.eventTime }
+                    if !upcoming.isEmpty { section("Yaklaşanlar", upcoming, empty: "") }
+                    let someday = open.filter { $0.horizon == .later }.sorted { $0.start < $1.start }
+                    if !someday.isEmpty { section("Bir ara", someday, empty: "") }
                     let history = board.items.filter { $0.done || ($0.end ?? .distantFuture) <= tick }
                     if !history.isEmpty {
                         DisclosureGroup("Geçmiş (\(history.count))", isExpanded: $showArchive) {
@@ -283,8 +287,11 @@ struct BoardView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(item.title).font(.headline).foregroundStyle(.primary)
                                 HStack(spacing: 8) {
-                                    Label { Text(item.eventTime, format: .dateTime.day().month().hour().minute()) }
-                                        icon: { Image(systemName: item.meeting == true ? "video" : "clock") }
+                                    if item.horizon == .near {
+                                        Label { Text(item.eventTime, format: .dateTime.day().month().hour().minute()) }
+                                            icon: { Image(systemName: item.meeting == true ? "video" : "clock") }
+                                    }
+                                    if let rule = item.repeats { Label(rule.title, systemImage: "repeat") }
                                     if item.important { Label("\(item.minutes) dk", systemImage: "bell.fill").foregroundStyle(accent) }
                                 }.font(.caption).foregroundStyle(.secondary)
                             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -339,17 +346,22 @@ struct Editor: View {
             Form {
                 Section("Görev") {
                     TextField("Neyi hatırlamak istiyorsun?", text: $item.title, axis: .vertical)
-                    Picker("Liste", selection: $item.horizon) {
-                        ForEach(Horizon.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }.pickerStyle(.segmented)
+                    Toggle(isOn: Binding(get: { item.horizon == .later }, set: { item.horizon = $0 ? .later : .near })) {
+                        VStack(alignment: .leading) {
+                            Text("Bir ara")
+                            Text("Saati yok, aklımda dursun").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                 }
-                Section("Görünürlük") {
-                    DatePicker("Başlangıç", selection: $item.start)
+                if item.horizon == .near {
+                Section("Zaman") {
+                    DatePicker("Ne zaman", selection: $item.start)
                     Toggle("Bitiş zamanı belirle", isOn: $finite)
                     if finite {
                         DatePicker("Bitiş", selection: $until)
                         if until <= max(item.start, .now) { Text("Gelecekte, başlangıçtan sonra bir bitiş seç.").font(.footnote) }
                     } else { Text("Yapıldı olarak işaretleyene kadar listede kalır.").font(.footnote) }
+                }
                 }
                 Section("Tekrar") {
                     Picker("Tekrarla", selection: $item.repeats) {
@@ -376,6 +388,7 @@ struct Editor: View {
                     Button("Kaydet") {
                         item.title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
                         item.end = finite ? until : nil
+                        if item.horizon == .later { item.start = .now; item.end = nil; item.repeats = nil; item.important = false }
                         do { try board.save(item); dismiss() } catch { board.message = error.localizedDescription }
                     }.disabled(invalid)
                 }
