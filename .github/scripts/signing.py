@@ -69,6 +69,32 @@ def cleanup():
     print("Geçici sertifika ve profiller silindi.")
 
 
+def share(app, version):
+    """Hands a processed build to the external testers and asks for beta review."""
+    try:
+        build = None
+        for _ in range(20):
+            found = call("GET", f"/builds?filter[app]={app}&filter[version]={version}")["data"]
+            if found:
+                build = found[0]["id"]
+                break
+            time.sleep(15)
+        if not build:
+            print("::warning::Sürüm bulunamadı, dış testerlara eklenmedi.")
+            return
+        groups = call("GET", f"/apps/{app}/betaGroups")["data"]
+        for group in groups:
+            if not group["attributes"].get("isInternalGroup"):
+                call("POST", f"/betaGroups/{group['id']}/relationships/builds",
+                     {"data": [{"type": "builds", "id": build}]})
+                print(f"Dış test grubuna eklendi: {group['attributes']['name']}")
+        call("POST", "/betaAppReviewSubmissions",
+             {"data": {"type": "betaAppReviewSubmissions", "relationships": {"build": {"data": {"type": "builds", "id": build}}}}})
+        print("Beta incelemesine gönderildi.")
+    except Exception as error:
+        print(f"::warning::Dış testerlara paylaşılamadı: {error}")
+
+
 def wait(base, version):
     """Waits until Apple finishes checking the upload; fails the job if Apple rejects it."""
     apps = call("GET", f"/apps?filter[bundleId]={base}")["data"]
@@ -85,6 +111,7 @@ def wait(base, version):
                 sys.exit(1)
             if state["state"] == "COMPLETE":
                 print(f"Apple sürüm {version} için işlemeyi bitirdi.")
+                share(app, version)
                 return
             print(f"Apple işliyor: {state['state']}")
         time.sleep(30)
