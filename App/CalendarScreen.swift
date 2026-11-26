@@ -252,7 +252,6 @@ struct AnnualEditor: View {
                     ForEach(["Doğum günü","Yıl dönümü","Kişisel özel gün"], id: \.self) { Text($0).tag($0) }
                 }
                 DatePicker("İlk tarih", selection: $day.date, displayedComponents: .date)
-                Text("Her yıl aynı gün tekrarlanır. 29 Şubat, artık olmayan yıllarda 28 Şubat’ta gösterilir.").font(.footnote)
                 Toggle("2 gün ve 1 gün önce hatırlat", isOn: $day.notify)
                 if board.calendarPrefs.annual.contains(where: { $0.id == day.id }) {
                     Button("Yıllık kaydı sil", role: .destructive) { deleting = true }
