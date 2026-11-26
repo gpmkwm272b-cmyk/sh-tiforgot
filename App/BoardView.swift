@@ -63,7 +63,7 @@ struct BoardView: View {
                         Text(tick, format: .dateTime.weekday(.wide).day().month(.wide))
                             .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                             .textCase(.uppercase)
-                        Text("Shit I Forgot").font(.system(size: 40, weight: .black, design: .rounded))
+                        Image("Logo").resizable().scaledToFit().frame(maxWidth: 300).accessibilityLabel("Shit I Forgot")
                     }
                     quickEntry
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
