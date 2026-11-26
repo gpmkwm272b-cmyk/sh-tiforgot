@@ -83,7 +83,7 @@ struct BoardView: View {
                     quickEntry
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                         tile("Liste", "list.bullet.rectangle.fill") { newNote = NoteList() }
-                        tile("Günlük iş", "repeat") {
+                        tile("Rutin", "repeat") {
                             var item = Reminder()
                             item.repeats = .daily
                             item.pinned = true
@@ -344,7 +344,7 @@ struct BoardView: View {
                                         Label { Text(item.eventTime, format: .dateTime.day().month().hour().minute()) }
                                             icon: { Image(systemName: item.meeting == true ? "video" : "clock") }
                                     }
-                                    if let rule = item.repeats { Label(rule.title, systemImage: "repeat") }
+                                    if let rule = item.repeatTitle { Label(rule, systemImage: "repeat") }
                                     if item.important { Label("\(item.minutes) dk", systemImage: "bell.fill").foregroundStyle(accent) }
                                 }.font(.caption).foregroundStyle(.secondary)
                             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -440,6 +440,17 @@ struct Editor: View {
                     Picker("Tekrarla", selection: $item.repeats) {
                         Text("Tekrarlama").tag(Recurrence?.none)
                         ForEach(Recurrence.allCases, id: \.self) { Text($0.title).tag(Recurrence?.some($0)) }
+                    }
+                    if item.repeats == .everyDays {
+                        Stepper(value: Binding(get: { item.repeatDays ?? 2 }, set: { item.repeatDays = $0 }), in: 2...365) {
+                            Text("Her \(item.repeatDays ?? 2) günde bir").font(.headline)
+                        }
+                        HStack {
+                            ForEach([2, 3, 5, 10, 15], id: \.self) { n in
+                                Button("\(n)") { item.repeatDays = n }
+                                    .buttonStyle(.bordered).tint((item.repeatDays ?? 2) == n ? accent : .secondary)
+                            }
+                        }.font(.footnote.bold())
                     }
                     if item.repeats != nil {
                         Text("Yapıldı dediğinde görev bir sonraki zamana taşınır.").font(.footnote)

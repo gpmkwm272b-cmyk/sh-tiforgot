@@ -100,3 +100,7 @@ var daily = Reminder(); daily.title = "İlaç"; daily.start = base.addingTimeInt
 let nextDaily = daily.advanced(after: base)!
 precondition(nextDaily.start == daily.start.addingTimeInterval(86_400) && !nextDaily.done)
 print("Hızlı yazım ve tekrarlayan görevler doğrulandı.")
+var every3 = Reminder(); every3.title = "Bitki sula"; every3.start = base.addingTimeInterval(-3600); every3.repeats = .everyDays; every3.repeatDays = 3
+precondition(every3.advanced(after: base)!.start == every3.start.addingTimeInterval(3 * 86_400))
+precondition(every3.repeatTitle == "3 günde bir")
+print("Birkaç günde bir tekrar doğrulandı.")

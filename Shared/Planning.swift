@@ -21,6 +21,12 @@ struct Reminder: Identifiable, Codable, Equatable {
     var place: Place?
     var onLeave: Bool?
     var pinned: Bool?
+    var repeatDays: Int?
+
+    var repeatTitle: String? {
+        guard let rule = repeats else { return nil }
+        return rule == .everyDays ? "\(repeatDays ?? 2) günde bir" : rule.title
+    }
 
     // Optional fields keep archives from earlier versions readable.
     var meetingAt: Date?
@@ -178,7 +184,7 @@ struct AlertPlan {
 }
 
 enum Recurrence: String, Codable, CaseIterable {
-    case daily, weekdays, weekly, monthly, yearly
+    case daily, everyDays, weekdays, weekly, monthly, yearly
     var title: String {
         switch self {
         case .daily: "Her gün"
@@ -186,12 +192,14 @@ enum Recurrence: String, Codable, CaseIterable {
         case .weekly: "Her hafta"
         case .monthly: "Her ay"
         case .yearly: "Her yıl"
+        case .everyDays: "Birkaç günde bir"
         }
     }
-    func next(after date: Date) -> Date {
+    func next(after date: Date, days: Int = 2) -> Date {
         let cal = TurkeyCalendar.cal
         switch self {
         case .daily: return cal.date(byAdding: .day, value: 1, to: date)!
+        case .everyDays: return cal.date(byAdding: .day, value: max(1, days), to: date)!
         case .weekly: return cal.date(byAdding: .weekOfYear, value: 1, to: date)!
         case .monthly: return cal.date(byAdding: .month, value: 1, to: date)!
         case .yearly: return cal.date(byAdding: .year, value: 1, to: date)!
@@ -208,7 +216,7 @@ extension Reminder {
     func advanced(after now: Date) -> Reminder? {
         guard let rule = repeats else { return nil }
         var event = eventTime
-        repeat { event = rule.next(after: event) } while event <= now
+        repeat { event = rule.next(after: event, days: repeatDays ?? 2) } while event <= now
         let delta = event.timeIntervalSince(eventTime)
         var copy = self
         copy.start = start.addingTimeInterval(delta)
