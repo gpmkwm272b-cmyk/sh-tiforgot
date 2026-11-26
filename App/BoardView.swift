@@ -298,9 +298,9 @@ struct BoardView: View {
                     if let url = item.link {
                         Link(destination: url) { Label("Toplantıya katıl", systemImage: "video") }.font(.subheadline.bold())
                     }
-                    if item.horizon == .near && item.active(at: tick) {
+                    if !item.done && (item.end ?? .distantFuture) > tick {
                         Button { Task { await board.showCard(item) } } label: {
-                            Label("Canlı kartı göster", systemImage: "rectangle.inset.filled")
+                            Label("Bildirim merkezine sabitle", systemImage: "pin.fill")
                         }.font(.footnote.bold()).padding(.leading, 8)
                     }
                 }.padding(10).frame(maxWidth: .infinity, alignment: .leading)

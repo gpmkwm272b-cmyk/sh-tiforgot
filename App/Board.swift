@@ -129,8 +129,7 @@ final class Board: ObservableObject {
 
     func showCard(_ item: Reminder) async {
         await settle()
-        guard items.contains(where: { $0.id == item.id && $0.active(at: .now) }),
-              item.horizon == .near else { return }
+        guard items.contains(where: { $0.id == item.id && !$0.done && ($0.end ?? .distantFuture) > .now }) else { return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
             message = "Canlı Etkinlikleri iPhone ayarlarından açabilirsin."
             return
@@ -146,7 +145,7 @@ final class Board: ObservableObject {
 
     private func syncCards() async {
         for card in Activity<TaskCard>.activities {
-            if let item = items.first(where: { $0.id == card.attributes.id && $0.horizon == .near && $0.active(at: .now) }) {
+            if let item = items.first(where: { $0.id == card.attributes.id && !$0.done && ($0.end ?? .distantFuture) > .now }) {
                 let state = TaskCard.ContentState(title: item.title, start: item.eventTime)
                 if card.content.state != state || card.content.staleDate != item.end {
                     await card.update(ActivityContent(state: state, staleDate: item.end))

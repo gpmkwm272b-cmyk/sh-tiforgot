@@ -133,7 +133,7 @@ struct LiveCard: Widget {
         ActivityConfiguration(for: TaskCard.self) { context in
             HStack {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("sh.tiforgot · Yakın zamanda").font(.caption.bold())
+                    Text("Shit I Forgot").font(.caption.bold())
                     if !context.isStale { Text(context.state.start, style: .time).font(.headline.monospacedDigit()) }
                     Text(context.isStale ? "Görevin süresi doldu" : context.state.title).font(.headline)
                 }
@@ -144,7 +144,7 @@ struct LiveCard: Widget {
             }.padding().activityBackgroundTint(.indigo.opacity(0.18))
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { Text("sh.tiforgot").font(.caption.bold()) }
+                DynamicIslandExpandedRegion(.leading) { Text("Shit I Forgot").font(.caption.bold()) }
                 DynamicIslandExpandedRegion(.center) {
                     VStack { Text(context.isStale ? "Süresi doldu" : context.state.title)
                         if !context.isStale { Text(context.state.start, style: .time) }
