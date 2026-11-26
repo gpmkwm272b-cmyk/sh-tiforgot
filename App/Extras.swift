@@ -672,7 +672,7 @@ struct TourView: View {
                             .frame(width: 96, height: 96).background(accent, in: RoundedRectangle(cornerRadius: 28))
                         Text(page.title).font(.title.bold()).multilineTextAlignment(.center)
                         if offset == 0 {
-                            Text("İngilizceyi unutmadıysanız tabii").font(.custom("Bradley Hand", size: 17, relativeTo: .callout))
+                            Text("…unless you forgot, of course").font(.custom("Bradley Hand", size: 17, relativeTo: .callout))
                                 .foregroundStyle(.secondary).padding(.top, -14)
                         }
                         Text(page.text).font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
