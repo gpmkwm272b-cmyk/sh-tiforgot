@@ -660,10 +660,7 @@ enum Tour {
                  text: "Unuttuğun her şey için tek yer. Birkaç sayfada neler yapabileceğini göstereyim."),
         TourPage(icon: "pencil.line", title: "Yaz, gerisini bana bırak",
                  text: "Saati, günü ve ne istediğini yaz; ben anlarım. Virgül gerekmez. Alarm, sabitle, önemli, her gün gibi kelimelerle komut da verebilirsin.",
-                 example: "yarın 15.00 dişçi
-akşam 9 spor sabitle
-yarın 7 alarm
-her gün 22.00 cilt bakımı önemli"),
+                 example: "yarın 15.00 dişçi\nakşam 9 spor sabitle\nyarın 7 alarm\nher gün 22.00 cilt bakımı önemli"),
         TourPage(icon: "repeat", title: "Rutinler",
                  text: "İlaç, cilt bakımı, spor… Her gün, birkaç günde bir ya da günde birkaç kez (sabah 08.00, akşam 22.00). Adımları yaz, son 7 günü takip et."),
         TourPage(icon: "alarm.fill", title: "Beni uyandır",
