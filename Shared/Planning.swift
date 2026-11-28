@@ -361,6 +361,15 @@ struct QuickParse {
                 hour = int(m, 1); cut.append(m.range)
             }
 
+            // "yarın elma 8": with a day or time of day present, a lone number anywhere is the hour
+            // (but not quantities like "2 kg", "3 tane").
+            if hour == nil, day != nil || period != nil,
+               let re = try? NSRegularExpression(pattern: #"(?<![\d.:/,])\b([01]?\d|2[0-3])\b(?![.:,]\d)(?!\s*(?:adet|tane|kg|kilo|gr|gram|lt|litre|tl|lira|paket|kutu|şişe|dk|dakika|kişi|sayfa))"#),
+               let m = re.matches(in: source, range: NSRange(location: 0, length: ns.length)).last(where: { !taken($0.range) }),
+               let h = int(m, 1) {
+                hour = h
+                cut.append(m.range)
+            }
             if var h = hour {
                 switch period {
                 case "sabah": if h == 12 { h = 0 }
