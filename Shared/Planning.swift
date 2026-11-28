@@ -327,7 +327,7 @@ struct QuickParse {
                 }
             }
             // "yarın 8", "yarın saat 7", "cuma 9.30" — a number right after the day is the hour.
-            if let m = find(#"\b("# + dayWords + #")\s+(?:saat\s*)?(\d{1,2})(?:[.:](\d{2}))?(?!\s*(?:dk|dakika|sa\b|saat\s+sonra))\b"# + suffix),
+            if let m = find(#"\b("# + dayWords + #")\s+(?:saat\s*)?(\d{1,2})(?:[.:](\d{2}))?(?!\s*(?:dk|dakika|sa\b|saat\s+sonra|adet|tane|kg|kilo|gr|gram|lt|litre|tl|lira|paket|kutu|şişe|kişi|sayfa))\b"# + suffix),
                let h = int(m, 2), h <= 23 {
                 setDay(word(m, 1)!)
                 hour = h; minute = int(m, 3) ?? 0
