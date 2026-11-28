@@ -68,6 +68,7 @@ struct BoardView: View {
     @State private var newDeadline: Deadline?
     @State private var showTour = false
     @State private var clearing = false
+    @State private var viewingPhoto: PhotoBox?
     @State private var showPark = false
     @State private var park = ParkStore.read()
     @AppStorage("tourSeen") private var toured = false
@@ -194,6 +195,7 @@ struct BoardView: View {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in park = ParkStore.read() }
             .sheet(item: $newNote) { NoteEditor(note: $0) }
             .sheet(item: $newDeadline) { DeadlineEditor(deadline: $0) }
+            .fullScreenCover(item: $viewingPhoto) { box in PhotoViewer(image: box.image) }
             .onChange(of: board.openedNote) { _, id in
                 guard let id else { return }
                 board.openedNote = nil
@@ -266,27 +268,66 @@ struct BoardView: View {
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
             .shadow(color: .black.opacity(0.06), radius: 10, y: 4)
             let parsed = QuickParse(quickTitle)
-            if let date = parsed.date, !parsed.title.isEmpty {
-                Label { Text(date, format: .dateTime.weekday(.wide).day().month().hour().minute()) + Text(" · " + parsed.title) }
-                    icon: { Image(systemName: "clock.fill").foregroundStyle(accent) }
-                    .font(.footnote).foregroundStyle(.secondary).padding(.leading, 16)
+            if !quickTitle.isEmpty, parsed.date != nil || parsed.isAlarm || parsed.pinned || parsed.repeats != nil || parsed.important {
+                // Live preview of what the command will do.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        if parsed.isAlarm { chip("alarm.fill", "Alarm") }
+                        if let date = parsed.date {
+                            chip("clock.fill", date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))
+                        }
+                        if let rule = parsed.repeats { chip("repeat", rule.title) }
+                        if parsed.pinned { chip("pin.fill", "Sabit") }
+                        if parsed.important { chip("bell.fill", "Önemli") }
+                        if !parsed.title.isEmpty { Text(parsed.title).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+                    }.padding(.horizontal, 16)
+                }
             } else if quickTitle.isEmpty {
-                Text("Örnek: “yarın 15.00 dişçi” ya da “30 dk sonra çamaşır”")
+                Text("Örnek: “yarın 15.00 dişçi”, “akşam 9 spor sabitle”, “yarın 7 alarm”")
                     .font(.footnote).foregroundStyle(.tertiary).padding(.leading, 16)
             }
         }
     }
 
+    func chip(_ icon: String, _ text: String) -> some View {
+        Label(text, systemImage: icon).font(.caption.bold()).foregroundStyle(.black)
+            .padding(.horizontal, 9).padding(.vertical, 4).background(accent, in: Capsule())
+    }
+
     // A recognised time saves straight away; otherwise the editor opens to pick one.
     func openQuick() {
         let parsed = QuickParse(quickTitle.trimmingCharacters(in: .whitespacesAndNewlines))
+        // "yarın 7 alarm" sets a wake-up alarm instead of a task.
+        if parsed.isAlarm, let date = parsed.date {
+            quickTitle = ""; quickFocused = false
+            Task {
+                var entry = Wake.Entry()
+                let parts = TurkeyCalendar.cal.dateComponents([.hour, .minute], from: date)
+                entry.hour = parts.hour ?? 7; entry.minute = parts.minute ?? 0
+                if parsed.repeats == .daily { entry.days = Array(1...7) }
+                else if parsed.repeats == .weekdays { entry.days = [2, 3, 4, 5, 6] }
+                else { entry.date = date }
+                do {
+                    try await Wake.schedule(entry)
+                    board.message = "⏰ Alarm kuruldu: " + date.formatted(.dateTime.weekday(.wide).hour().minute())
+                } catch { board.message = error.localizedDescription }
+            }
+            return
+        }
         var item = Reminder()
         item.title = parsed.title
+        item.pinned = parsed.pinned ? true : nil
+        item.important = parsed.important
+        item.repeats = parsed.repeats
+        if parsed.repeats != nil { item.kind = .other }
         guard !item.title.isEmpty || parsed.date == nil else { return }
         quickTitle = ""; quickFocused = false
         if let date = parsed.date, !item.title.isEmpty {
             item.start = date
-            do { try board.save(item) } catch { board.message = error.localizedDescription }
+            do {
+                try board.save(item)
+                if parsed.pinned && date <= .now { Task { await board.showCard(item) } }
+            } catch { board.message = error.localizedDescription }
             return
         }
         item.start = .now.addingTimeInterval(3600)
@@ -408,8 +449,14 @@ struct BoardView: View {
                     }
                     if let id = item.photoID, let file = try? Archive.photoURL(id),
                        let photo = UIImage(contentsOfFile: file.path) {
-                        Image(uiImage: photo).resizable().scaledToFit().frame(maxHeight: 148)
-                            .accessibilityLabel("Toplantı fotoğrafı")
+                        Button { viewingPhoto = PhotoBox(image: photo) } label: {
+                            HStack(spacing: 8) {
+                                Image(uiImage: photo).resizable().scaledToFill().frame(width: 36, height: 36)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                Text("Fotoğrafı gör").font(.footnote.bold())
+                            }
+                        }.buttonStyle(.plain).foregroundStyle(accent).padding(.leading, 8)
+                            .accessibilityLabel("Toplantı fotoğrafını aç")
                     }
                     if let url = item.link {
                         Link(destination: url) { Label("Toplantıya katıl", systemImage: "video") }.font(.subheadline.bold())

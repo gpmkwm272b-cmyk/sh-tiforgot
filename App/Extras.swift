@@ -394,41 +394,30 @@ struct NotesSection: View {
                         .accessibilityLabel("Yeni liste")
                 }
                 ForEach(board.notes) { note in
-                    let expanded = open.contains(note.id)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Button {
-                            withAnimation(.snappy) { if expanded { open.remove(note.id) } else { open.insert(note.id) } }
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "list.bullet.rectangle.fill").font(.title3).foregroundStyle(accent)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 6) {
-                                        Text(note.title.isEmpty ? "Adsız liste" : note.title).font(.headline).foregroundStyle(.primary)
-                                        if let place = note.place {
-                                            Label(place.name, systemImage: "mappin").font(.caption2.bold()).foregroundStyle(accent)
-                                        } else if let at = note.remindAt, at > .now {
-                                            Label { Text(at, format: .dateTime.day().month().hour().minute()) } icon: { Image(systemName: "bell.fill") }
-                                                .font(.caption2.bold()).foregroundStyle(accent)
-                                        }
-                                    }
-                                    if !expanded {
-                                        Text(note.body.replacingOccurrences(of: "\n", with: " · "))
-                                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                    }
+                    HStack(spacing: 12) {
+                        Image(systemName: "list.bullet.rectangle.fill").font(.title3).foregroundStyle(accent)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(note.title.isEmpty ? "Adsız liste" : note.title).font(.headline).foregroundStyle(.primary).lineLimit(1)
+                                if let place = note.place {
+                                    Label(place.name, systemImage: "mappin").font(.caption2.bold()).foregroundStyle(accent)
+                                } else if let at = note.remindAt, at > .now {
+                                    Label { Text(at, format: .dateTime.day().month().hour().minute()) } icon: { Image(systemName: "bell.fill") }
+                                        .font(.caption2.bold()).foregroundStyle(accent)
                                 }
-                                Spacer()
-                                Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
-                                    .rotationEffect(.degrees(expanded ? 180 : 0))
-                            }.contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                        if expanded {
-                            Text(note.body.isEmpty ? "Boş" : note.body).font(.body).textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.leading, 36)
+                            }
+                            Text(note.body.isEmpty ? "Boş" : note.body.replacingOccurrences(of: "\n", with: " · "))
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
-                    }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
-                        .swipeToReveal(edit: { editing = note }, delete: { withAnimation { board.deleteNote(note.id) } })
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                    }
+                    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+                    .contentShape(Rectangle())
+                    // A tap (not a swipe) opens the list.
+                    .onTapGesture { editing = note }
+                    .swipeToReveal(edit: { editing = note }, delete: { withAnimation { board.deleteNote(note.id) } })
                 }
             }
             .sheet(item: $editing) { NoteEditor(note: $0) }
@@ -670,8 +659,11 @@ enum Tour {
         TourPage(icon: "hand.wave.fill", title: "Welcome",
                  text: "Unuttuğun her şey için tek yer. Birkaç sayfada neler yapabileceğini göstereyim."),
         TourPage(icon: "pencil.line", title: "Yaz, gerisini bana bırak",
-                 text: "Ne zaman olduğunu da yazarsan saati kendim anlarım ve hatırlatırım.",
-                 example: "yarın 15.00 dişçi\n30 dk sonra çamaşır"),
+                 text: "Saati, günü ve ne istediğini yaz; ben anlarım. Virgül gerekmez. Alarm, sabitle, önemli, her gün gibi kelimelerle komut da verebilirsin.",
+                 example: "yarın 15.00 dişçi
+akşam 9 spor sabitle
+yarın 7 alarm
+her gün 22.00 cilt bakımı önemli"),
         TourPage(icon: "repeat", title: "Rutinler",
                  text: "İlaç, cilt bakımı, spor… Her gün, birkaç günde bir ya da günde birkaç kez (sabah 08.00, akşam 22.00). Adımları yaz, son 7 günü takip et."),
         TourPage(icon: "alarm.fill", title: "Beni uyandır",
@@ -793,7 +785,7 @@ private struct SwipeReveal: ViewModifier {
                             }
                         }
                 )
-                .onTapGesture { if offset != 0 { close() } }
+                .overlay { if offset != 0 { Color.white.opacity(0.001).onTapGesture { close() } } }
         }
     }
 
@@ -1111,7 +1103,7 @@ struct DeadlinesSection: View {
                         .accessibilityLabel("Yeni deadline")
                 }
                 ForEach(open) { deadline in
-                    Button { editing = deadline } label: { DeadlineCard(deadline: deadline) }
+                    DeadlineCard(deadline: deadline).contentShape(Rectangle()).onTapGesture { editing = deadline }
                         .buttonStyle(.plain)
                         .swipeToReveal(edit: { editing = deadline }, delete: { withAnimation { board.deleteDeadline(deadline.id) } })
                 }
@@ -1249,5 +1241,28 @@ struct DeadlineEditor: View {
         guard !title.isEmpty else { return }
         deadline.steps.append(Deadline.Step(title: title))
         newStep = ""
+    }
+}
+
+// MARK: - Photo viewer
+
+struct PhotoBox: Identifiable { let id = UUID(); let image: UIImage }
+
+struct PhotoViewer: View {
+    @Environment(\.dismiss) private var dismiss
+    let image: UIImage
+    @State private var scale: CGFloat = 1
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+            Image(uiImage: image).resizable().scaledToFit()
+                .scaleEffect(scale)
+                .gesture(MagnifyGesture().onChanged { scale = max(1, $0.magnification) }.onEnded { _ in withAnimation { scale = 1 } })
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Button { dismiss() } label: {
+                Image(systemName: "xmark.circle.fill").font(.largeTitle).symbolRenderingMode(.palette)
+                    .foregroundStyle(.black, .white)
+            }.padding()
+        }
     }
 }

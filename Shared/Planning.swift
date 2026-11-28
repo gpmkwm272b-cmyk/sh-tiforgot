@@ -259,10 +259,16 @@ extension Reminder {
     }
 }
 
-/// Reads a time out of free text: "yarın 15.00 dişçi", "30 dk sonra çamaşır", "cuma 9:30 toplantı".
+/// Reads a command out of free text. Order and commas don't matter:
+/// "yarın 15.00 dişçi", "akşam 9 spor sabitle", "yarın saat 7 alarm", "her gün 22.00 cilt bakımı önemli",
+/// "30 dk sonra çamaşır", "cuma 9:30 toplantı".
 struct QuickParse {
     var title: String
     var date: Date?
+    var isAlarm = false
+    var pinned = false
+    var important = false
+    var repeats: Recurrence?
 
     init(_ text: String, now: Date = .now) {
         let cal = TurkeyCalendar.cal
@@ -270,64 +276,124 @@ struct QuickParse {
         let source = (lower as NSString).length == (text as NSString).length ? lower : text.lowercased()
         let ns = source as NSString
         var cut: [NSRange] = []
+        func taken(_ r: NSRange) -> Bool { cut.contains { NSIntersectionRange($0, r).length > 0 } }
         func find(_ pattern: String) -> NSTextCheckingResult? {
             guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
-            return re.firstMatch(in: source, range: NSRange(location: 0, length: ns.length))
+            return re.matches(in: source, range: NSRange(location: 0, length: ns.length)).first { !taken($0.range) }
         }
         func int(_ m: NSTextCheckingResult, _ i: Int) -> Int? {
             let r = m.range(at: i)
             return r.location == NSNotFound ? nil : Int(ns.substring(with: r))
         }
-        let suffix = #"(?:'?(?:de|da|te|ta|e|a))?"#
-        var result: Date?
+        func word(_ m: NSTextCheckingResult, _ i: Int) -> String? {
+            let r = m.range(at: i)
+            return r.location == NSNotFound ? nil : ns.substring(with: r)
+        }
+        let suffix = #"(?:'?(?:de|da|te|ta|e|a|ye|ya))?"#
+        let weekdays = ["pazar", "pazartesi", "salı", "çarşamba", "perşembe", "cuma", "cumartesi"]
+        let months = ["ocak", "şubat", "mart", "nisan", "mayıs", "haziran", "temmuz", "ağustos", "eylül", "ekim", "kasım", "aralık"]
+        let dayWords = #"bugün|yarın|öbür gün|"# + weekdays.sorted { $0.count > $1.count }.joined(separator: "|")
 
+        // Keywords.
+        if let m = find(#"\b(beni uyandır|uyandır|alarmı|alarm)\b"#) { isAlarm = true; cut.append(m.range) }
+        if let m = find(#"\b(sabitle|sabit)\b"#) { pinned = true; cut.append(m.range) }
+        if let m = find(#"\bönemli\b"#) { important = true; cut.append(m.range) }
+        for (pattern, rule) in [(#"\bher ?gün\b"#, Recurrence.daily), (#"\bhafta ?içi( her gün)?\b"#, .weekdays),
+                                (#"\bher hafta\b"#, .weekly), (#"\bher ay\b"#, .monthly), (#"\bher yıl\b"#, .yearly)] {
+            if repeats == nil, let m = find(pattern) { repeats = rule; cut.append(m.range) }
+        }
+
+        var result: Date?
         if let m = find(#"\b(\d{1,3})\s*(dk|dakika|sa|saat)\s*sonra\b"#), let n = int(m, 1) {
             let unit = ns.substring(with: m.range(at: 2))
             result = now.addingTimeInterval(Double(n) * (unit.hasPrefix("d") ? 60 : 3600))
             cut.append(m.range)
         } else {
             var day: Date?
-            let weekdays = ["pazar", "pazartesi", "salı", "çarşamba", "perşembe", "cuma", "cumartesi"]
-            let months = ["ocak", "şubat", "mart", "nisan", "mayıs", "haziran", "temmuz", "ağustos", "eylül", "ekim", "kasım", "aralık"]
-            if let m = find(#"\b(bugün|yarın|öbür gün)\b"# + suffix) {
-                let word = ns.substring(with: m.range(at: 1))
-                day = cal.date(byAdding: .day, value: word == "bugün" ? 0 : (word == "yarın" ? 1 : 2), to: cal.startOfDay(for: now))
+            var hour: Int?
+            var minute = 0
+            var period: String?
+            func setDay(_ token: String) {
+                let start = cal.startOfDay(for: now)
+                switch token {
+                case "bugün": day = start
+                case "yarın": day = cal.date(byAdding: .day, value: 1, to: start)
+                case "öbür gün": day = cal.date(byAdding: .day, value: 2, to: start)
+                default:
+                    if let index = weekdays.firstIndex(of: token) {
+                        let today = cal.component(.weekday, from: now)
+                        day = cal.date(byAdding: .day, value: (index + 1 - today + 7) % 7, to: start)
+                    }
+                }
+            }
+            // "yarın 8", "yarın saat 7", "cuma 9.30" — a number right after the day is the hour.
+            if let m = find(#"\b("# + dayWords + #")\s+(?:saat\s*)?(\d{1,2})(?:[.:](\d{2}))?(?!\s*(?:dk|dakika|sa\b|saat\s+sonra))\b"# + suffix),
+               let h = int(m, 2), h <= 23 {
+                setDay(word(m, 1)!)
+                hour = h; minute = int(m, 3) ?? 0
                 cut.append(m.range)
-            } else if let m = find(#"\b(\d{1,2})[./](\d{1,2})(?:[./](\d{4}))?\b"#), let d = int(m, 1), let mo = int(m, 2), (1...12).contains(mo) {
+            } else if let m = find(#"\b("# + dayWords + #")\b"# + suffix) {
+                setDay(word(m, 1)!)
+                cut.append(m.range)
+            } else if let m = find(#"\b(\d{1,2})[./](\d{1,2})(?:[./](\d{4}))?\b"#), let d = int(m, 1), let mo = int(m, 2), (1...12).contains(mo), (1...31).contains(d) {
                 var parts = DateComponents(year: int(m, 3) ?? cal.component(.year, from: now), month: mo, day: d)
                 if let found = cal.date(from: parts), int(m, 3) == nil, found < cal.startOfDay(for: now) { parts.year! += 1 }
                 day = cal.date(from: parts)
                 cut.append(m.range)
             } else if let m = find(#"\b(\d{1,2})\s+("# + months.joined(separator: "|") + #")\b"#), let d = int(m, 1) {
-                let mo = months.firstIndex(of: ns.substring(with: m.range(at: 2)))! + 1
+                let mo = months.firstIndex(of: word(m, 2)!)! + 1
                 var parts = DateComponents(year: cal.component(.year, from: now), month: mo, day: d)
                 if let found = cal.date(from: parts), found < cal.startOfDay(for: now) { parts.year! += 1 }
                 day = cal.date(from: parts)
                 cut.append(m.range)
-            } else if let m = find(#"\b("# + weekdays.sorted { $0.count > $1.count }.joined(separator: "|") + #")\b"# + suffix) {
-                let wanted = weekdays.firstIndex(of: ns.substring(with: m.range(at: 1)))! + 1
-                let today = cal.component(.weekday, from: now)
-                day = cal.date(byAdding: .day, value: (wanted - today + 7) % 7, to: cal.startOfDay(for: now))
+            }
+            // "akşam 9", "sabah 7.30", "öğleden sonra 3", or just "akşam".
+            if let m = find(#"\b(sabah|öğleden sonra|öğlen|öğle|akşam|gece)\b(?:\s+(?:saat\s*)?(\d{1,2})(?:[.:](\d{2}))?\b"# + suffix + ")?") {
+                period = word(m, 1)
+                if hour == nil, let h = int(m, 2), h <= 23 { hour = h; minute = int(m, 3) ?? 0 }
                 cut.append(m.range)
             }
-            var clock: (Int, Int)?
-            if let m = find(#"(?:\bsaat\s*)?(?<![\d.])([01]?\d|2[0-3])[.:]([0-5]\d)(?![\d.])"# + suffix), let h = int(m, 1), let mi = int(m, 2) {
-                clock = (h, mi); cut.append(m.range)
-            } else if let m = find(#"\bsaat\s*([01]?\d|2[0-3])\b"# + suffix), let h = int(m, 1) {
-                clock = (h, 0); cut.append(m.range)
+            if hour == nil, let m = find(#"(?:\bsaat\s*)?(?<![\d.:/])([01]?\d|2[0-3])[.:]([0-5]\d)(?![\d.:/])"# + suffix) {
+                hour = int(m, 1); minute = int(m, 2) ?? 0; cut.append(m.range)
+            } else if hour == nil, let m = find(#"\bsaat\s*([01]?\d|2[0-3])\b"# + suffix) {
+                hour = int(m, 1); cut.append(m.range)
+            } else if hour == nil, let m = find(#"(?<![\d.:/])\b([01]?\d|2[0-3])'?(?:de|da|te|ta)\b"#) {
+                hour = int(m, 1); cut.append(m.range)
             }
-            if let clock {
+
+            if var h = hour {
+                switch period {
+                case "sabah": if h == 12 { h = 0 }
+                case "öğle", "öğlen": if h < 6 { h += 12 }
+                case "öğleden sonra", "akşam": if h < 12 { h += 12 }
+                case "gece": if h >= 7 && h < 12 { h += 12 }
+                default: if (1...6).contains(h) { h += 12 }   // "saat 3" is almost always the afternoon.
+                }
                 var base = day ?? cal.startOfDay(for: now)
-                var date = cal.date(bySettingHour: clock.0, minute: clock.1, second: 0, of: base)!
-                if day == nil && date <= now { base = cal.date(byAdding: .day, value: 1, to: base)!; date = cal.date(bySettingHour: clock.0, minute: clock.1, second: 0, of: base)! }
+                var date = cal.date(bySettingHour: h, minute: minute, second: 0, of: base)!
+                if day == nil && date <= now {
+                    if period == nil, h < 12, let later = cal.date(bySettingHour: h + 12, minute: minute, second: 0, of: base), later > now {
+                        date = later
+                    } else {
+                        base = cal.date(byAdding: .day, value: 1, to: base)!
+                        date = cal.date(bySettingHour: h, minute: minute, second: 0, of: base)!
+                    }
+                }
                 result = date
-            } else if let day {
-                result = cal.date(bySettingHour: 9, minute: 0, second: 0, of: day)
+            } else if day != nil || period != nil {
+                let defaults = ["sabah": 9, "öğle": 12, "öğlen": 12, "öğleden sonra": 15, "akşam": 19, "gece": 22]
+                let h = period.flatMap { defaults[$0] } ?? 9
+                var base = day ?? cal.startOfDay(for: now)
+                var date = cal.date(bySettingHour: h, minute: 0, second: 0, of: base)!
+                if day == nil && date <= now { base = cal.date(byAdding: .day, value: 1, to: base)!; date = cal.date(bySettingHour: h, minute: 0, second: 0, of: base)! }
+                result = date
             }
         }
         let cleaned = NSMutableString(string: text)
         for range in cut.sorted(by: { $0.location > $1.location }) { cleaned.replaceCharacters(in: range, with: " ") }
-        title = (cleaned as String).components(separatedBy: .whitespaces).filter { !$0.isEmpty }.joined(separator: " ")
+        title = (cleaned as String).replacingOccurrences(of: ",", with: " ")
+            .components(separatedBy: .whitespaces).filter { !$0.isEmpty }.joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " .;:-"))
         date = result
     }
 }
