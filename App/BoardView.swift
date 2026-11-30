@@ -243,7 +243,7 @@ struct BoardView: View {
                 edit = opened
                 board.openedItem = nil
             }
-            .alert("sh.tiforgot", isPresented: Binding(get: { board.tab == 0 && board.message != nil }, set: { if !$0 { board.message = nil } })) {
+            .alert("Sh.t I Forgot", isPresented: Binding(get: { board.tab == 0 && board.message != nil }, set: { if !$0 { board.message = nil } })) {
                 Button("Tamam") { board.message = nil }
             } message: { Text(board.message ?? "") }
             .task(id: photoPick) { if let photoPick { await readScreenshot(photoPick) } }

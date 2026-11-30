@@ -130,7 +130,7 @@ enum CycleStore {
         return (try? JSONDecoder().decode(CycleLog.self, from: data)) ?? CycleLog()
     }
     static func write(_ log: CycleLog) throws {
-        try JSONEncoder().encode(log).write(to: location(), options: [.atomic, .completeFileProtection])
+        try JSONEncoder().encode(log).write(to: location(), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }
 enum NoteStore {

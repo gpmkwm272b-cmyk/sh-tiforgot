@@ -275,7 +275,7 @@ struct MeetingForm: View {
         #if SHARE_EXTENSION
         do {
             if let note = try await AlertPlan.synchronize() { savedNotice = note; return }
-        } catch { savedNotice = "Bildirimleri yenilemek için sh.tiforgot’u aç."; return }
+        } catch { savedNotice = "Bildirimleri yenilemek için Sh.t I Forgot’u aç."; return }
         #endif
         finish()
     }

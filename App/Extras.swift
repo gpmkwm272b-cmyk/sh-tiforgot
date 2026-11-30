@@ -218,6 +218,7 @@ struct BackupFile: Codable {
     var calendar: CalendarPreferences
     var notes: [NoteList]? = nil
     var deadlines: [Deadline]? = nil
+    var cycle: CycleLog? = nil
 }
 
 struct BackupDocument: FileDocument {
@@ -234,7 +235,7 @@ struct BackupDocument: FileDocument {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        return BackupDocument(data: try encoder.encode(BackupFile(items: try Archive.read(), calendar: try CalendarPreferences.read(), notes: try? NoteStore.read(), deadlines: DeadlineStore.read())))
+        return BackupDocument(data: try encoder.encode(BackupFile(items: try Archive.read(), calendar: try CalendarPreferences.read(), notes: try? NoteStore.read(), deadlines: DeadlineStore.read(), cycle: CycleStore.read())))
     }
 
     static func restore(from url: URL) throws -> Int {
@@ -265,6 +266,14 @@ struct BackupDocument: FileDocument {
             current += deadlines.filter { !known.contains($0.id) }
             try DeadlineStore.write(current)
         }
+        if let cycle = backup.cycle, !cycle.periods.isEmpty {
+            var current = CycleStore.read()
+            let known = Set(current.periods.map { $0.start })
+            current.periods += cycle.periods.filter { !known.contains($0.start) }
+            current.periods.sort { $0.start < $1.start }
+            if !current.enabled { current.enabled = cycle.enabled; current.forPartner = cycle.forPartner }
+            try CycleStore.write(current)
+        }
         return backup.items.count + backup.calendar.annual.count
     }
 }
@@ -287,7 +296,7 @@ struct SettingsSheet: View {
                     } label: { Label("Yedek al", systemImage: "square.and.arrow.up") }
                     Button { importing = true } label: { Label("Yedeği geri yükle", systemImage: "square.and.arrow.down") }
                 } header: { Text("Yedekleme") } footer: {
-                    Text("Görevlerin ve yıllık günlerin tek bir dosyaya kaydedilir. Dosyayı iCloud Drive’a koyarsan uygulamayı silsen bile geri yükleyebilirsin. Geri yükleme mevcut kayıtları silmez, eksikleri ekler.")
+                    Text("Görevlerin, rutinlerin, listelerin, deadline’ların, yıllık günlerin ve regl kayıtların tek bir dosyaya kaydedilir. Dosyayı kimseyle paylaşma. Dosyayı iCloud Drive’a koyarsan uygulamayı silsen bile geri yükleyebilirsin. Geri yükleme mevcut kayıtları silmez, eksikleri ekler.")
                 }
                 if let note { Text(note).font(.footnote) }
                 CycleSettings()
@@ -535,11 +544,13 @@ final class LocationGrabber: NSObject, ObservableObject, CLLocationManagerDelega
     func ask() { if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() } }
 
     func current() async -> CLLocation? {
-        ask()
+        let status = manager.authorizationStatus
+        if status == .denied || status == .restricted { return nil }
         return await withCheckedContinuation { continuation in
             waiting?.resume(returning: nil)
             waiting = continuation
-            manager.requestLocation()
+            // On first use, wait for the permission answer before asking for a fix.
+            if status == .notDetermined { manager.requestWhenInUseAuthorization() } else { manager.requestLocation() }
         }
     }
 
@@ -554,6 +565,7 @@ final class LocationGrabber: NSObject, ObservableObject, CLLocationManagerDelega
         let status = manager.authorizationStatus
         Task { @MainActor in
             if status == .denied || status == .restricted { self.waiting?.resume(returning: nil); self.waiting = nil }
+            else if status != .notDetermined, self.waiting != nil { self.manager.requestLocation() }
             self.objectWillChange.send()
         }
     }
@@ -826,7 +838,8 @@ enum Parking {
         if !note.isEmpty { spot.note = note }
         if photo != nil { spot.hasPhoto = true }
         spot.remindAt = remindAt
-        if let location = await LocationGrabber().current() {
+        let grabber = LocationGrabber()   // keep the delegate alive until the fix arrives
+        if let location = await grabber.current() {
             spot.latitude = location.coordinate.latitude
             spot.longitude = location.coordinate.longitude
         }
@@ -2303,7 +2316,7 @@ final class VaultGame {
             let s = shields[i]
             guard player.intersects(CGRect(x: s.x - 16, y: s.y - 16, width: 32, height: 32)) else { continue }
             shields[i].taken = true
-            quiz = TriviaBank.round(annual: []).first
+            quiz = TriviaBank.freshGeneral(1).first.map { TriviaQuestion(text: $0.0, options: ([$0.1] + $0.2).shuffled(), answer: $0.1) }
             quizPicked = nil
             phase = .quiz
             return

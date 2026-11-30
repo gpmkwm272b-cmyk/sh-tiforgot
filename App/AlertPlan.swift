@@ -222,27 +222,8 @@ extension AlertPlan {
             let now = Date()
             let preferences = try CalendarPreferences.read()
             let upcoming = DayNotice.upcoming(preferences: preferences, now: now, items: items)
-            let taskPlan = make(items, now: now)
-            var seen: Set<UUID> = []
-            let firsts = taskPlan.events.filter { seen.insert($0.item.id).inserted }
-            // Reserve the nearest first alerts across both calendars. Leave room
-            // for near-term repeats before queuing more distant national days.
-            let dayLimit = taskPlan.events.count > firsts.count ? 24 : 64
-            let firstDates = firsts.map { (date: $0.date, day: false) } + upcoming.prefix(dayLimit).map { (date: $0.fire, day: true) }
-            let slots = firstDates.sorted { $0.date == $1.date ? (!$0.day && $1.day) : $0.date < $1.date }.prefix(64).filter { $0.day }.count
-            let dayNotices = Array(upcoming.prefix(slots))
-            let plan = make(items, now: now, capacity: 64 - slots)
-            let active = Set(items.filter { !$0.done && ($0.end ?? .distantFuture) > now }.map { $0.id.uuidString })
-            let delivered = await center.deliveredNotifications()
-            center.removeDeliveredNotifications(withIdentifiers: delivered.compactMap {
-                guard let id = $0.request.content.userInfo["task"] as? String, !active.contains(id) else { return nil }
-                return $0.request.identifier
-            })
-            let permission = await center.notificationSettings().authorizationStatus
-            let allowed = [.authorized, .provisional, .ephemeral].contains(permission)
-            let pending = await center.pendingNotificationRequests()
-            let places = PlaceNotice.all(items, now: now)
-            let noteNotices = NoteNotice.all(now: now)
+            let placesAll = PlaceNotice.all(items, now: now)
+            let noteNoticesAll = NoteNotice.all(now: now)
             let cycleRequests: [UNNotificationRequest] = {
                 let log = CycleStore.read()
                 guard log.enabled, let next = CyclePrediction(log, now: now).nextStarts.first else { return [] }
@@ -251,7 +232,10 @@ extension AlertPlan {
                 func add(_ day: Date, _ title: String, _ body: String, _ tag: String) {
                     guard let at = cal.date(bySettingHour: 9, minute: 0, second: 0, of: day), at > now else { return }
                     let content = UNMutableNotificationContent()
-                    content.title = title; content.body = body; content.sound = .default
+                    // With the Face ID lock on, keep the lock screen discreet.
+                    content.title = log.faceID ? "🌸 Hatırlatma" : title
+                    content.body = log.faceID ? "Takviminde bir hatırlatma var." : body
+                    content.sound = .default
                     var when = cal.dateComponents([.year, .month, .day, .hour, .minute], from: at)
                     when.timeZone = cal.timeZone
                     out.append(UNNotificationRequest(identifier: "cycle|\(tag)|\(Int(at.timeIntervalSince1970))", content: content,
@@ -265,7 +249,7 @@ extension AlertPlan {
                 }
                 return out
             }()
-            let deadlineRequests: [UNNotificationRequest] = DeadlineStore.read().filter { $0.finished == nil }.flatMap { deadline in
+            let deadlineAll: [UNNotificationRequest] = DeadlineStore.read().filter { $0.finished == nil }.flatMap { deadline in
                 deadline.alertDates(now: now).map { at, text in
                     let content = UNMutableNotificationContent()
                     content.title = "⏳ " + deadline.title
@@ -286,9 +270,40 @@ extension AlertPlan {
                 content.sound = .default
                 var when = TurkeyCalendar.cal.dateComponents([.year, .month, .day, .hour, .minute], from: at)
                 when.timeZone = TurkeyCalendar.cal.timeZone
-                return UNNotificationRequest(identifier: "park|(Int(at.timeIntervalSince1970))", content: content,
+                // The time is part of the id, so changing the reminder time replaces the old one.
+                return UNNotificationRequest(identifier: "park|\(Int(at.timeIntervalSince1970))", content: content,
                                              trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false))
             }
+            // iOS keeps at most 64 pending notifications and silently drops the rest, so the
+            // extras (places, lists, deadlines, cycle, parking) get a fixed share of the budget first.
+            let deadlineSoonest = deadlineAll.sorted {
+                (($0.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() ?? .distantFuture) <
+                (($1.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() ?? .distantFuture)
+            }
+            let places = Array(placesAll.prefix(10))
+            let noteNotices = Array(noteNoticesAll.prefix(6))
+            let deadlineRequests = Array(deadlineSoonest.prefix(8))
+            let extrasCount = places.count + noteNotices.count + deadlineRequests.count + cycleRequests.count + (parkRequest == nil ? 0 : 1)
+            let budget = max(16, 64 - extrasCount)
+            let taskPlan = make(items, now: now, capacity: budget)
+            var seen: Set<UUID> = []
+            let firsts = taskPlan.events.filter { seen.insert($0.item.id).inserted }
+            // Reserve the nearest first alerts across both calendars. Leave room
+            // for near-term repeats before queuing more distant national days.
+            let dayLimit = taskPlan.events.count > firsts.count ? min(24, budget / 2) : budget
+            let firstDates = firsts.map { (date: $0.date, day: false) } + upcoming.prefix(dayLimit).map { (date: $0.fire, day: true) }
+            let slots = firstDates.sorted { $0.date == $1.date ? (!$0.day && $1.day) : $0.date < $1.date }.prefix(budget).filter { $0.day }.count
+            let dayNotices = Array(upcoming.prefix(slots))
+            let plan = make(items, now: now, capacity: budget - slots)
+            let active = Set(items.filter { !$0.done && ($0.end ?? .distantFuture) > now }.map { $0.id.uuidString })
+            let delivered = await center.deliveredNotifications()
+            center.removeDeliveredNotifications(withIdentifiers: delivered.compactMap {
+                guard let id = $0.request.content.userInfo["task"] as? String, !active.contains(id) else { return nil }
+                return $0.request.identifier
+            })
+            let permission = await center.notificationSettings().authorizationStatus
+            let allowed = [.authorized, .provisional, .ephemeral].contains(permission)
+            let pending = await center.pendingNotificationRequests()
             let desired = Set(allowed ? plan.events.map(\.key) + dayNotices.map(\.key) + places.map(\.key) + noteNotices.map(\.key) + [parkRequest?.identifier].compactMap { $0 } + deadlineRequests.map(\.identifier) + cycleRequests.map(\.identifier) : [])
             center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { !desired.contains($0) })
             let installed = Set(pending.map(\.identifier))
