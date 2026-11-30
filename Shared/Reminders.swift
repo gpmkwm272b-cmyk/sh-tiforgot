@@ -121,6 +121,18 @@ enum DeadlineStore {
         try JSONEncoder().encode(all).write(to: location(), options: .atomic)
     }
 }
+enum CycleStore {
+    static func location() throws -> URL {
+        try Archive.location().deletingLastPathComponent().appendingPathComponent("cycle.json")
+    }
+    static func read() -> CycleLog {
+        guard let url = try? location(), let data = try? Data(contentsOf: url) else { return CycleLog() }
+        return (try? JSONDecoder().decode(CycleLog.self, from: data)) ?? CycleLog()
+    }
+    static func write(_ log: CycleLog) throws {
+        try JSONEncoder().encode(log).write(to: location(), options: [.atomic, .completeFileProtection])
+    }
+}
 enum NoteStore {
     static func location() throws -> URL {
         try Archive.location().deletingLastPathComponent().appendingPathComponent("notes.json")

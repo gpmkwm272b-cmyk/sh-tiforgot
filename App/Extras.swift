@@ -2,6 +2,7 @@ import SwiftUI
 import UserNotifications
 import UniformTypeIdentifiers
 import AVFoundation
+import LocalAuthentication
 import AppIntents
 import EventKit
 import WidgetKit
@@ -288,6 +289,7 @@ struct SettingsSheet: View {
                     Text("Görevlerin ve yıllık günlerin tek bir dosyaya kaydedilir. Dosyayı iCloud Drive’a koyarsan uygulamayı silsen bile geri yükleyebilirsin. Geri yükleme mevcut kayıtları silmez, eksikleri ekler.")
                 }
                 if let note { Text(note).font(.footnote) }
+                CycleSettings()
                 Section {
                     Text("Siri’ye “Sh.t I Forgot görev ekle” de, sonra görevi söyle. “yarın 15.00 dişçi” gibi saatli de söyleyebilirsin.")
                         .font(.footnote)
@@ -683,6 +685,8 @@ enum Tour {
                  example: "Kestirmeler uygulaması → Otomasyon → +\n“Bluetooth” (ya da CarPlay) → arabanı seç\n“Bağlantı kesilince” → Hemen çalıştır\nEylem: “Park yerini kaydet”"),
         TourPage(icon: "gamecontroller.fill", title: "Hafıza oyunları",
                  text: "Kasa Koşusu, sırayı hatırla, eşini bul ve bilgi yarışması. Kasa Koşusu’nda kelimeleri ezberle, engelleri aş, kapıda sırayla gir. Yarışmada senin doğum günlerini de sorarım."),
+        TourPage(icon: "drop.fill", title: "Regl takibi",
+                 text: "Ayarlar’dan aç. Sonraki regli, olası aralığı ve doğurgan günleri tahmin ederim; düzensiz döngülerde aralığı genişletirim. Erkekler “Partnerim” seçsin, çikolata zamanını hatırlatayım 🍫"),
         TourPage(icon: "tray.full.fill", title: "Geçmiş",
                  text: "Yaptığın işler Geçmiş’te durur. ⋯ ile geri yükle ya da tamamen sil."),
         TourPage(icon: "calendar", title: "Takvim ve özel günler",
@@ -2531,4 +2535,290 @@ extension Color {
         ui.getRed(&r, green: &g, blue: &b, alpha: &a)
         return (0.299 * r + 0.587 * g + 0.114 * b) < 0.45
     }
+}
+
+// MARK: - Menstrual cycle
+
+extension CyclePrediction.Level {
+    var color: Color {
+        switch self {
+        case .low: Color(.tertiarySystemFill)
+        case .medium: Color.blue.opacity(0.25)
+        case .high: Color.blue.opacity(0.5)
+        case .peak: Color.blue.opacity(0.85)
+        }
+    }
+    var title: String {
+        switch self {
+        case .low: "Düşük"
+        case .medium: "Orta"
+        case .high: "Yüksek"
+        case .peak: "En yüksek"
+        }
+    }
+}
+
+enum CycleLock {
+    static func unlock() async -> Bool {
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else { return true }
+        return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Döngü kayıtlarını görmek için")) ?? false
+    }
+}
+
+/// Short, light-hearted line for today, different for the person and for a partner.
+func cycleLine(_ log: CycleLog, _ p: CyclePrediction, now: Date = .now) -> String {
+    let cal = TurkeyCalendar.cal
+    let today = cal.startOfDay(for: now)
+    let inPeriod = log.periods.contains { per in
+        let s = cal.startOfDay(for: per.start)
+        let e = per.end.map { cal.startOfDay(for: $0) } ?? cal.date(byAdding: .day, value: Int(p.averagePeriod) - 1, to: s)!
+        return today >= s && today <= e
+    }
+    let daysToNext = p.nextStarts.first.map { cal.dateComponents([.day], from: today, to: $0).day ?? 99 } ?? 99
+    let level = p.fertility(now)
+    if log.forPartner {
+        if inPeriod { return "Regl dönemi. Sıcak su torbası + sevdiği atıştırmalık = kahramanlık 🦸" }
+        if (0...3).contains(daysToNext) { return "Çikolata ve çiçek zamanı 🍫💐 Sabır seviyeni yükselt." }
+        if level == .peak { return "Ovülasyon dönemi: romantik hava yüksek olabilir 😏🕯️" }
+        if level == .high { return "Doğurgan pencere. Enerjisi yüksek olabilir ✨" }
+        return "Sakin günler. Bir sürpriz yapmanın tam zamanı 😊"
+    } else {
+        if inPeriod { return "Regl dönemindesin. Bol su, sıcak su torbası ve kendine iyi bak 🌸" }
+        if (0...3).contains(daysToNext) { return "Regl yaklaşıyor. Çantana ped/tampon koymayı unutma 🌸" }
+        if level == .peak { return "Doğurganlığın en yüksek olduğu günler. Romantik hava da yüksek olabilir 😏" }
+        if level == .high { return "Doğurgan penceredesin ✨" }
+        return "Döngünün sakin günleri."
+    }
+}
+
+struct CycleCard: View {
+    let log: CycleLog
+    let open: () -> Void
+    var body: some View {
+        let p = CyclePrediction(log)
+        let cal = TurkeyCalendar.cal
+        HStack(spacing: 12) {
+            Text("🌸").font(.title2).frame(width: 40, height: 40).background(Color.pink.opacity(0.2), in: RoundedRectangle(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 2) {
+                if log.faceID {
+                    Text(log.forPartner ? "Partnerimin döngüsü" : "Döngüm").font(.headline)
+                    Text("Görmek için dokun 🔒").font(.caption).foregroundStyle(.secondary)
+                } else if let next = p.nextStarts.first {
+                    let days = cal.dateComponents([.day], from: cal.startOfDay(for: .now), to: next).day ?? 0
+                    Text(days <= 0 ? "Regl bugün bekleniyor" : "Regl ~\(days) gün sonra").font(.headline)
+                    Text(cycleLine(log, p)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                } else {
+                    Text(log.forPartner ? "Partnerinin döngüsü" : "Döngü takibi").font(.headline)
+                    Text("İlk regl tarihini gir").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
+    }
+}
+
+struct CycleScreen: View {
+    @EnvironmentObject private var board: Board
+    @Environment(\.dismiss) private var dismiss
+    @State private var log = CycleStore.read()
+    @State private var unlocked = false
+    @State private var month = Date.now
+    @State private var startDate = Date.now
+    @State private var asking = false
+    private let cal = TurkeyCalendar.cal
+
+    private var prediction: CyclePrediction { CyclePrediction(log) }
+    private var openPeriod: CycleLog.Period? { log.periods.last { $0.end == nil } }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if log.faceID && !unlocked {
+                    VStack(spacing: 16) {
+                        Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(.secondary)
+                        Text("Döngü kayıtları kilitli").font(.headline)
+                        Button("Kilidi aç") { Task { unlocked = await CycleLock.unlock() } }.buttonStyle(.borderedProminent).tint(.pink)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .task { unlocked = await CycleLock.unlock() }
+                } else {
+                    content
+                }
+            }
+            .navigationTitle(log.forPartner ? "Partnerimin döngüsü" : "Döngüm").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Kapat") { dismiss() } } }
+        }
+    }
+
+    private var content: some View {
+        let p = prediction
+        return List {
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let day = p.cycleDay(), openPeriod != nil || day <= Int(p.averageCycle * 1.6) {
+                        Text("Döngünün \(day). günü").font(.subheadline.bold()).foregroundStyle(.secondary)
+                    }
+                    if let next = p.nextStarts.first {
+                        let from = cal.date(byAdding: .day, value: -p.window, to: next)!
+                        let to = cal.date(byAdding: .day, value: p.window, to: next)!
+                        Text("Sonraki regl").font(.caption).foregroundStyle(.secondary)
+                        Text(next, format: .dateTime.day().month(.wide).weekday(.wide)).font(.title2.bold())
+                        Text("Olası aralık: \(from.formatted(.dateTime.day().month())) – \(to.formatted(.dateTime.day().month())) · Tahmin güveni: \(p.confidence)")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text("Başlamak için son regl tarihini gir.").font(.headline)
+                    }
+                    let level = p.fertility(.now)
+                    HStack(spacing: 8) {
+                        Text("Bugün doğurganlık:").font(.subheadline)
+                        Text(level.title).font(.subheadline.bold()).padding(.horizontal, 10).padding(.vertical, 3)
+                            .background(level.color, in: Capsule())
+                    }
+                    Text(cycleLine(log, p)).font(.subheadline)
+                }.padding(.vertical, 4)
+            }
+            Section {
+                if let open = openPeriod {
+                    Button {
+                        if let i = log.periods.firstIndex(where: { $0.id == open.id }) { log.periods[i].end = .now; save() }
+                    } label: { Label("Regl bitti (bugün)", systemImage: "checkmark.circle.fill").font(.headline) }
+                } else {
+                    Button { log.periods.append(.init(start: .now)); save() } label: {
+                        Label("Regl bugün başladı", systemImage: "drop.fill").font(.headline).foregroundStyle(.pink)
+                    }
+                }
+                DisclosureGroup("Başka bir tarih gir", isExpanded: $asking) {
+                    DatePicker("Başlangıç", selection: $startDate, in: ...Date.now, displayedComponents: .date)
+                    Button("Bu tarihte başladı olarak ekle") {
+                        log.periods.append(.init(start: startDate, end: cal.date(byAdding: .day, value: Int(p.averagePeriod) - 1, to: startDate)))
+                        log.periods.sort { $0.start < $1.start }
+                        save(); asking = false
+                    }
+                }
+            } footer: { Text("Geçmiş regl tarihlerini de girersen tahmin çok daha isabetli olur.") }
+
+            Section("Takvim") { monthView(p) }
+
+            if p.cycleCount > 0 {
+                Section("Özet") {
+                    LabeledContent("Ortalama döngü", value: "\(Int(p.averageCycle.rounded())) gün")
+                    LabeledContent("Ortalama regl süresi", value: "\(Int(p.averagePeriod.rounded())) gün")
+                    LabeledContent("Düzen", value: p.regular ? "Düzenli" : (p.cycleCount < 3 ? "Daha fazla kayıt lazım" : "Düzensiz (±\(Int(p.spread.rounded())) gün)"))
+                    LabeledContent("Kayıtlı döngü", value: "\(p.cycleCount)")
+                }
+            }
+
+            Section("Geçmiş") {
+                ForEach(log.periods.reversed()) { per in
+                    HStack {
+                        Text(per.start, format: .dateTime.day().month(.wide).year())
+                        Spacer()
+                        if let end = per.end {
+                            Text("\((cal.dateComponents([.day], from: cal.startOfDay(for: per.start), to: cal.startOfDay(for: end)).day ?? 0) + 1) gün")
+                                .foregroundStyle(.secondary)
+                        } else { Text("devam ediyor").foregroundStyle(.pink) }
+                    }
+                }
+                .onDelete { offsets in
+                    let ids = offsets.map { Array(log.periods.reversed())[$0].id }
+                    log.periods.removeAll { ids.contains($0.id) }
+                    save()
+                }
+                if log.periods.isEmpty { Text("Henüz kayıt yok.").foregroundStyle(.secondary) }
+            }
+
+            Section {
+                Text("Bu bölüm geçmiş kayıtlara dayanan bir tahmindir; tıbbi tavsiye değildir ve doğum kontrolü yöntemi olarak kullanılmamalıdır. Döngü düzensizse ya da bir sorun fark edersen hekimine danış.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func monthView(_ p: CyclePrediction) -> some View {
+        let first = cal.dateInterval(of: .month, for: month)!.start
+        let padding = (cal.component(.weekday, from: first) + 5) % 7
+        let count = cal.range(of: .day, in: .month, for: first)!.count
+        return VStack(spacing: 8) {
+            HStack {
+                Button { month = cal.date(byAdding: .month, value: -1, to: month)! } label: { Image(systemName: "chevron.left") }
+                Spacer()
+                Text(month, format: .dateTime.month(.wide).year()).font(.headline)
+                Spacer()
+                Button { month = cal.date(byAdding: .month, value: 1, to: month)! } label: { Image(systemName: "chevron.right") }
+            }.buttonStyle(.borderless)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 4) {
+                ForEach(["Pt", "Sa", "Ça", "Pe", "Cu", "Ct", "Pz"], id: \.self) { Text($0).font(.caption2.bold()).foregroundStyle(.secondary) }
+                ForEach((0..<padding).map { -1 - $0 }, id: \.self) { _ in Color.clear.frame(height: 34) }
+                ForEach(Array(0..<count), id: \.self) { i in
+                    let day = cal.date(byAdding: .day, value: i, to: first)!
+                    let logged = loggedPeriod(day, p)
+                    let predicted = !logged && p.isPredictedPeriod(day)
+                    let level = p.fertility(day)
+                    let ovulation = p.nextStarts.contains { cal.isDate(p.ovulation(before: $0), inSameDayAs: day) }
+                        || (p.lastStart.map { cal.isDate(p.ovulation(before: cal.date(byAdding: .day, value: Int(p.averageCycle.rounded()), to: $0)!), inSameDayAs: day) } ?? false)
+                    ZStack {
+                        Circle().fill(logged ? Color.pink : (predicted ? Color.pink.opacity(0.3) : (level == .low ? Color.clear : level.color)))
+                        Text("\(i + 1)").font(.subheadline.monospacedDigit())
+                            .foregroundStyle(logged ? Color.white : Color.primary)
+                        if ovulation { Circle().fill(Color.blue).frame(width: 6, height: 6).offset(y: 13) }
+                        if cal.isDateInToday(day) { Circle().stroke(Color.primary, lineWidth: 1.5) }
+                    }.frame(height: 34)
+                }
+            }
+            HStack(spacing: 10) {
+                legend(Color.pink, "Regl"); legend(Color.pink.opacity(0.3), "Tahmin"); legend(Color.blue.opacity(0.5), "Doğurgan")
+                HStack(spacing: 3) { Circle().fill(Color.blue).frame(width: 6, height: 6); Text("Yumurtlama") }
+            }.font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+
+    private func legend(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: 3) { Circle().fill(color).frame(width: 9, height: 9); Text(text) }
+    }
+
+    private func loggedPeriod(_ day: Date, _ p: CyclePrediction) -> Bool {
+        let d = cal.startOfDay(for: day)
+        return log.periods.contains { per in
+            let s = cal.startOfDay(for: per.start)
+            let e = per.end.map { cal.startOfDay(for: $0) } ?? min(cal.startOfDay(for: .now), cal.date(byAdding: .day, value: Int(p.averagePeriod) - 1, to: s)!)
+            return d >= s && d <= e
+        }
+    }
+
+    private func save() {
+        try? CycleStore.write(log)
+        board.refresh()
+    }
+}
+
+struct CycleSettings: View {
+    @EnvironmentObject private var board: Board
+    @State private var log = CycleStore.read()
+    var body: some View {
+        Section {
+            Toggle(isOn: Binding(get: { log.enabled }, set: { log.enabled = $0; save() })) {
+                Label("Regl takibi", systemImage: "drop.fill")
+            }.tint(.pink)
+            if log.enabled {
+                Picker("Kimin için", selection: Binding(get: { log.forPartner }, set: { log.forPartner = $0; save() })) {
+                    Text("Kendim").tag(false)
+                    Text("Partnerim").tag(true)
+                }.pickerStyle(.segmented)
+                Toggle(isOn: Binding(get: { log.faceID }, set: { log.faceID = $0; save() })) {
+                    Label("Face ID ile kilitle", systemImage: "faceid")
+                }
+            }
+        } header: { Text("Regl takibi") } footer: {
+            Text(log.forPartner
+                 ? "Beyler, bu sizin için de 😉 Partnerinin döngüsünü gir; çikolata ve çiçek alma zamanını, sabır gerektiren günleri ve romantik havanın yüksek olabileceği dönemi söyleyeyim."
+                 : "Regl tarihlerini gir; sonrakileri, doğurgan günleri ve olası aralığı tahmin edeyim. Erkekler de kullanabilir: “Partnerim” seç, çikolata zamanını hatırlatayım 🍫💐 Veriler yalnızca bu telefonda durur.")
+        }
+    }
+    private func save() { try? CycleStore.write(log); board.cycleChanged() }
 }

@@ -18,6 +18,7 @@ final class Board: ObservableObject {
     @Published var openedNote: UUID?
     @Published private(set) var deadlines: [Deadline] = []
     @Published var openedDeadline: UUID?
+    @Published var cycle = CycleStore.read()
     private var worker: Task<Void, Never>?
     private var dirty = false
 
@@ -258,4 +259,8 @@ extension Board {
         let all = deadlines.filter { $0.id != id }
         do { try DeadlineStore.write(all); deadlines = all; refresh() } catch { message = error.localizedDescription }
     }
+}
+
+extension Board {
+    func cycleChanged() { cycle = CycleStore.read(); refresh() }
 }

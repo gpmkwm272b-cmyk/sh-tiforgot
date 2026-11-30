@@ -493,3 +493,108 @@ struct Deadline: Codable, Equatable, Identifiable {
         return result
     }
 }
+
+/// Menstrual cycle log and an on-device estimate. Not a contraceptive method.
+struct CycleLog: Codable, Equatable {
+    struct Period: Codable, Equatable, Identifiable {
+        var id = UUID()
+        var start: Date
+        var end: Date?
+        var flow: Int?          // 1 light … 3 heavy
+        var note = ""
+    }
+    var enabled = false
+    var forPartner = false
+    var faceID = false
+    var periods: [Period] = []
+}
+
+struct CyclePrediction {
+    enum Level: Int { case low, medium, high, peak }
+    var averageCycle: Double
+    var averagePeriod: Double
+    var spread: Double              // standard deviation in days
+    var cycleCount: Int
+    var nextStarts: [Date]          // most likely start of the next cycles
+    var lastStart: Date?
+
+    var confidence: String {
+        if cycleCount >= 6 && spread <= 2 { return "Yüksek" }
+        if cycleCount >= 3 && spread <= 5 { return "Orta" }
+        return "Düşük"
+    }
+    var regular: Bool { cycleCount >= 3 && spread <= 3 }
+    /// Half-width of the window around each predicted start.
+    var window: Int { cycleCount < 2 ? 3 : min(7, max(1, Int((spread * 1.2).rounded()))) }
+
+    init(_ log: CycleLog, now: Date = .now) {
+        let cal = TurkeyCalendar.cal
+        let starts = log.periods.map { cal.startOfDay(for: $0.start) }.sorted()
+        var lengths: [Double] = []
+        for (a, b) in zip(starts, starts.dropFirst()) {
+            let d = Double(cal.dateComponents([.day], from: a, to: b).day ?? 0)
+            if (15...60).contains(d) { lengths.append(d) }
+        }
+        let recent = Array(lengths.suffix(12))
+        // Recent cycles count more.
+        let weights = recent.indices.map { Double($0 + 1) }
+        let total = weights.reduce(0, +)
+        averageCycle = recent.isEmpty ? 28 : zip(recent, weights).map { $0 * $1 }.reduce(0, +) / total
+        let mean = recent.isEmpty ? 28 : recent.reduce(0, +) / Double(recent.count)
+        spread = recent.count < 2 ? 0 : sqrt(recent.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(recent.count - 1))
+        cycleCount = recent.count
+        let periodLengths = log.periods.compactMap { p in p.end.map { Double((cal.dateComponents([.day], from: cal.startOfDay(for: p.start), to: cal.startOfDay(for: $0)).day ?? 4) + 1) } }
+            .filter { (1...12).contains($0) }
+        averagePeriod = periodLengths.isEmpty ? 5 : periodLengths.reduce(0, +) / Double(periodLengths.count)
+        lastStart = starts.last
+        var next: [Date] = []
+        if let last = starts.last {
+            var k = 1.0
+            while next.count < 6 {
+                let d = cal.date(byAdding: .day, value: Int((averageCycle * k).rounded()), to: last)!
+                if d >= cal.date(byAdding: .day, value: -window, to: cal.startOfDay(for: now))! { next.append(d) }
+                k += 1
+                if k > 40 { break }
+            }
+        }
+        nextStarts = next
+    }
+
+    /// Day of the current cycle (1 = first day of the last period).
+    func cycleDay(_ now: Date = .now) -> Int? {
+        guard let last = lastStart else { return nil }
+        return (TurkeyCalendar.cal.dateComponents([.day], from: last, to: TurkeyCalendar.cal.startOfDay(for: now)).day ?? 0) + 1
+    }
+
+    func isPredictedPeriod(_ day: Date) -> Bool {
+        let cal = TurkeyCalendar.cal
+        let d = cal.startOfDay(for: day)
+        return nextStarts.contains { s in
+            let diff = cal.dateComponents([.day], from: s, to: d).day ?? 99
+            return diff >= 0 && Double(diff) < averagePeriod
+        }
+    }
+
+    func ovulation(before start: Date) -> Date { TurkeyCalendar.cal.date(byAdding: .day, value: -14, to: start)! }
+
+    /// Estimated chance of conception for a day, widened when cycles are irregular.
+    func fertility(_ day: Date) -> Level {
+        let cal = TurkeyCalendar.cal
+        let d = cal.startOfDay(for: day)
+        var best = Level.low
+        var cycleStarts = nextStarts
+        if let last = lastStart { cycleStarts.insert(cal.date(byAdding: .day, value: Int(averageCycle.rounded()), to: last)!, at: 0) }
+        for start in Set(cycleStarts) {
+            let ov = ovulation(before: start)
+            let diff = cal.dateComponents([.day], from: ov, to: d).day ?? 99   // day relative to ovulation
+            let extra = cycleCount < 2 ? 2 : Int((spread).rounded())
+            let level: Level
+            if (-2...0).contains(diff) { level = .peak }
+            else if (-5...1).contains(diff) { level = .high }
+            else if (-5 - extra...1 + extra).contains(diff) { level = .medium }
+            else { level = .low }
+            if level.rawValue > best.rawValue { best = level }
+        }
+        return best
+    }
+}

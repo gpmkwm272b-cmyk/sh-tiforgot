@@ -243,6 +243,28 @@ extension AlertPlan {
             let pending = await center.pendingNotificationRequests()
             let places = PlaceNotice.all(items, now: now)
             let noteNotices = NoteNotice.all(now: now)
+            let cycleRequests: [UNNotificationRequest] = {
+                let log = CycleStore.read()
+                guard log.enabled, let next = CyclePrediction(log, now: now).nextStarts.first else { return [] }
+                let cal = TurkeyCalendar.cal
+                var out: [UNNotificationRequest] = []
+                func add(_ day: Date, _ title: String, _ body: String, _ tag: String) {
+                    guard let at = cal.date(bySettingHour: 9, minute: 0, second: 0, of: day), at > now else { return }
+                    let content = UNMutableNotificationContent()
+                    content.title = title; content.body = body; content.sound = .default
+                    var when = cal.dateComponents([.year, .month, .day, .hour, .minute], from: at)
+                    when.timeZone = cal.timeZone
+                    out.append(UNNotificationRequest(identifier: "cycle|\(tag)|\(Int(at.timeIntervalSince1970))", content: content,
+                                                     trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false)))
+                }
+                if log.forPartner {
+                    add(cal.date(byAdding: .day, value: -2, to: next)!, "🍫💐 Çikolata ve çiçek zamanı", "Partnerinin regli 2 gün içinde bekleniyor. Sabır ve sıcak su torbası hazır olsun.", "before")
+                } else {
+                    add(cal.date(byAdding: .day, value: -2, to: next)!, "🌸 Regl yaklaşıyor", "2 gün içinde bekleniyor. Çantana ped/tampon koymayı unutma.", "before")
+                    add(cal.date(byAdding: .day, value: 3, to: next)!, "🌸 Regl başladı mı?", "Tahmin edilen günden 3 gün geçti. Başladıysa kaydetmeyi unutma.", "late")
+                }
+                return out
+            }()
             let deadlineRequests: [UNNotificationRequest] = DeadlineStore.read().filter { $0.finished == nil }.flatMap { deadline in
                 deadline.alertDates(now: now).map { at, text in
                     let content = UNMutableNotificationContent()
@@ -267,7 +289,7 @@ extension AlertPlan {
                 return UNNotificationRequest(identifier: "park|(Int(at.timeIntervalSince1970))", content: content,
                                              trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false))
             }
-            let desired = Set(allowed ? plan.events.map(\.key) + dayNotices.map(\.key) + places.map(\.key) + noteNotices.map(\.key) + [parkRequest?.identifier].compactMap { $0 } + deadlineRequests.map(\.identifier) : [])
+            let desired = Set(allowed ? plan.events.map(\.key) + dayNotices.map(\.key) + places.map(\.key) + noteNotices.map(\.key) + [parkRequest?.identifier].compactMap { $0 } + deadlineRequests.map(\.identifier) + cycleRequests.map(\.identifier) : [])
             center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { !desired.contains($0) })
             let installed = Set(pending.map(\.identifier))
             var failed: [String] = []
@@ -277,6 +299,7 @@ extension AlertPlan {
                 }
                 if let parkRequest, !installed.contains(parkRequest.identifier) { try? await center.add(parkRequest) }
                 for request in deadlineRequests where !installed.contains(request.identifier) { try? await center.add(request) }
+                for request in cycleRequests where !installed.contains(request.identifier) { try? await center.add(request) }
                 for notice in noteNotices where !installed.contains(notice.key) {
                     do { try await center.add(notice.request()) } catch { failed.append(notice.note.title) }
                 }

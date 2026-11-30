@@ -159,3 +159,19 @@ precondition(hm(e3.date) == "11/05:30", "e3 \(hm(e3.date))")
 let e4 = QuickParse("14.15 toplantı", now: base)
 precondition(hm(e4.date) == "10/14:15", "e4 \(hm(e4.date))")
 print("Yazılı saatler gündüz olarak doğrulandı.")
+var cyc = CycleLog()
+let jan1 = TurkeyCalendar.date(2027, 1, 1)
+cyc.periods = (0..<6).map { CycleLog.Period(start: calendar.date(byAdding: .day, value: $0 * 28, to: jan1)!, end: calendar.date(byAdding: .day, value: $0 * 28 + 4, to: jan1)!) }
+let pr = CyclePrediction(cyc, now: calendar.date(byAdding: .day, value: 150, to: jan1)!)
+precondition(Int(pr.averageCycle.rounded()) == 28 && pr.regular && pr.confidence == "Yüksek", "cycle \(pr.averageCycle) \(pr.spread)")
+precondition(pr.nextStarts.first == calendar.date(byAdding: .day, value: 168, to: jan1), "next \(String(describing: pr.nextStarts.first))")
+let ov = calendar.date(byAdding: .day, value: 154, to: jan1)!
+precondition(pr.fertility(ov) == .peak && pr.fertility(calendar.date(byAdding: .day, value: 4, to: ov)!) == .low)
+precondition(pr.isPredictedPeriod(calendar.date(byAdding: .day, value: 170, to: jan1)!))
+var irr = CycleLog()
+var dayOffset = 0
+for len in [26, 33, 29, 36, 27] { irr.periods.append(CycleLog.Period(start: calendar.date(byAdding: .day, value: dayOffset, to: jan1)!)); dayOffset += len }
+irr.periods.append(CycleLog.Period(start: calendar.date(byAdding: .day, value: dayOffset, to: jan1)!))
+let ip = CyclePrediction(irr, now: calendar.date(byAdding: .day, value: dayOffset + 5, to: jan1)!)
+precondition(!ip.regular && ip.window >= 3 && ip.confidence != "Yüksek", "irregular \(ip.spread) \(ip.window)")
+print("Döngü tahmini doğrulandı.")
