@@ -519,7 +519,7 @@ struct CyclePrediction {
     var lastStart: Date?
 
     var confidence: String {
-        if cycleCount >= 6 && spread <= 2 { return "Yüksek" }
+        if cycleCount >= 5 && spread <= 2 { return "Yüksek" }
         if cycleCount >= 3 && spread <= 5 { return "Orta" }
         return "Düşük"
     }
