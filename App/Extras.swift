@@ -1292,7 +1292,7 @@ struct GamesHub: View {
                         row("rectangle.on.rectangle.angled", "Eşini bul", "Kartları çevir, eşleri bul.", GameScores.best("pairs") == 0 ? "Henüz rekor yok" : "Rekor: \(GameScores.best("pairs")) hamle")
                     }
                     NavigationLink { VaultRunGame() } label: {
-                        row("figure.run", "Kasa Koşusu", "Kelimeleri ezberle, engelleri aş, kasayı aç.", "Rekor: (GameScores.best("vault")). bölüm")
+                        row("figure.run", "Kasa Koşusu", "Kelimeleri ezberle, engelleri aş, kasayı aç.", "Rekor: \(GameScores.best("vault")). bölüm")
                     }
                     NavigationLink { TriviaGame() } label: {
                         row("questionmark.bubble.fill", "Bilgi yarışması", "Genel kültür, tarihler ve senin özel günlerin.", "Rekor: \(GameScores.best("trivia"))/10")
@@ -1988,15 +1988,124 @@ final class VaultGame {
             }
             x += w
         }
-        segments.append(Segment(x0: x, x1: x + 520, y: groundY))
-        doorX = x + 380
-        px = 60; py = groundY; vy = 0; jumps = 0; time = 0
+        if isBossLevel {
+            // A flat arena: running stops here until the boss is beaten.
+            segments.append(Segment(x0: x, x1: x + 1200, y: groundY))
+            arenaX = x + 160
+            bossHome = arenaX + 330
+            bossX = bossHome; bossY = groundY; bossVX = 0; bossVY = 0
+            bossHP = 3; bossTimer = 1.4; bossFlat = 0; bossHurt = 0; bossToPlayer = true
+            balls = []; bossDefeated = false
+            doorX = arenaX + 650
+        } else {
+            segments.append(Segment(x0: x, x1: x + 520, y: groundY))
+            arenaX = .infinity
+            bossDefeated = true
+            doorX = x + 380
+        }
+        px = 60; py = groundY; vy = 0; pvx = 0; jumps = 0; time = 0; announcedBoss = false
+    }
+
+    // MARK: Boss state (levels 5 and 10)
+    var isBossLevel: Bool { level == 5 || level == 10 }
+    var bossName: String { level == 5 ? "Slime Ustası" : "Halay Başı" }
+    var bossTip: String {
+        level == 5
+            ? "TikTok'un slime ustası yolu kesti! Sana doğru zıplayıp gelir: üstüne konmadan kenara kaçma, yere indiği an kafasına zıpla. Yuvarlanan slime toplarının üstünden atla. 3 vuruşta erir."
+            : "Halay başladı! Üç kişilik halay ekibi mendil sallayarak yaklaşıyor. Mendil öbür taraftayken öndekinin kafasına zıpla. Üçünü de oyundan çıkar."
+    }
+    var arenaX: Double = .infinity
+    var inArena: Bool { !bossDefeated && px >= arenaX }
+    var bossDefeated = true
+    var bossHP = 3
+    var bossX: Double = 0
+    var bossY: Double = 0
+    var bossVX: Double = 0
+    var bossVY: Double = 0
+    var bossHome: Double = 0
+    var bossTimer: Double = 0
+    var bossFlat: Double = 0
+    var bossHurt: Double = 0
+    var bossToPlayer = true
+    var balls: [Double] = []
+    var pvx: Double = 0
+    var announcedBoss = false
+
+    /// Where the halay leader's handkerchief is.
+    var mendil: CGPoint {
+        let a = time * 3.2
+        return CGPoint(x: bossX + cos(a) * 46, y: bossY - 70 + sin(a) * 28)
     }
 
     func jump() {
         guard phase == .playing, jumps < 2 else { return }
         vy = jumps == 0 ? -560 : -480
+        if inArena { pvx = 190 }          // in the arena a jump also hops forward
         jumps += 1
+    }
+
+    /// Runs the boss; returns false if the player died.
+    private func stepBoss(_ dt: Double, oldBottom: Double) -> Bool {
+        bossHurt = max(0, bossHurt - dt)
+        let player = CGRect(x: px - 11, y: py - 50, width: 22, height: 50)
+        if level == 5 {
+            // Slime: hops toward the player, rests flat, hops home and spits rolling balls.
+            bossTimer -= dt
+            let airborne = bossY < groundY || bossVY < 0
+            if airborne {
+                bossX += bossVX * dt; bossVY += 1500 * dt; bossY += bossVY * dt
+                if bossY >= groundY { bossY = groundY; bossVY = 0; bossVX = 0; bossFlat = 0.8 }
+            } else if bossFlat > 0 {
+                bossFlat -= dt
+            } else if bossTimer <= 0 {
+                let target = bossToPlayer ? px + 70 : bossHome
+                let flight = 2 * 520.0 / 1500
+                bossVY = -520; bossVX = (target - bossX) / flight; bossY -= 1
+                if !bossToPlayer { balls.append(bossX - 40) }
+                bossToPlayer.toggle()
+                bossTimer = max(0.6, 1.5 - Double(3 - bossHP) * 0.3)
+            }
+            for i in balls.indices { balls[i] -= (230 + Double(3 - bossHP) * 40) * dt }
+            balls.removeAll { $0 < arenaX - 200 }
+            for b in balls where player.intersects(CGRect(x: b - 12, y: groundY - 24, width: 24, height: 24)) {
+                die("Slime topuna yapıştın 🟢"); return false
+            }
+            let body = CGRect(x: bossX - 40, y: bossY - 56, width: 80, height: 56)
+            if player.intersects(body) && bossHurt == 0 {
+                if vy > 0 && oldBottom <= body.minY + 14 { hitBoss(); vy = -560 }
+                else { die("Slime ustası üstüne çöktü 🟢"); return false }
+            }
+        } else {
+            // Halay line: sways toward the player and back; the leader's handkerchief is dangerous.
+            let sway = 0.5 + 0.5 * sin(time * (0.9 + Double(3 - bossHP) * 0.2))
+            bossX = arenaX + 70 + sway * 260
+            bossY = groundY
+            if player.intersects(CGRect(x: mendil.x - 14, y: mendil.y - 14, width: 28, height: 28)) {
+                die("Mendil çarptı 🧣"); return false
+            }
+            for k in 0..<bossHP {
+                let dancer = CGRect(x: bossX - 16 + Double(k) * 38, y: groundY - 58, width: 32, height: 58)
+                guard player.intersects(dancer), bossHurt == 0 else { continue }
+                if k == 0 && vy > 0 && oldBottom <= dancer.minY + 14 { hitBoss(); vy = -560; break }
+                die("Halaya kapıldın 💃"); return false
+            }
+        }
+        return true
+    }
+
+    private func hitBoss() {
+        bossHP -= 1
+        bossHurt = 1.0
+        UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+        if level == 5 { bossToPlayer = false; bossTimer = 0.2; bossFlat = 0 }
+        if bossHP <= 0 {
+            bossDefeated = true
+            balls = []
+            message = level == 5 ? "🟢 Slime eridi! Kasaya koş!" : "💃 Halay dağıldı! Kasaya koş!"
+            say(level == 5 ? "Slime bitti!" : "Halay bitti!")
+        } else {
+            say(level == 5 ? "Iyy, yapış yapış!" : "Hoppa!")
+        }
     }
 
     func step(_ date: Date) {
@@ -2009,7 +2118,14 @@ final class VaultGame {
 
         // Player
         let oldBottom = py
-        px += speed * dt
+        if inArena {
+            if !announcedBoss { announcedBoss = true; message = "⚠️ " + bossName + "!"; say(bossName + " geliyor!") }
+            px += pvx * dt
+            if vy == 0 && py >= groundY - 0.5 { pvx = 0; px = max(arenaX, px - 140 * dt) }   // walk back to the start of the arena
+            px = min(px, arenaX + 560)
+        } else {
+            px += speed * dt
+        }
         vy += 1500 * dt
         py += vy * dt
         runPhase += dt * 12
@@ -2077,7 +2193,11 @@ final class VaultGame {
             }
         }
 
-        if px >= doorX {
+        if isBossLevel && !bossDefeated && px >= arenaX {
+            if !stepBoss(dt, oldBottom: oldBottom) { return }
+        }
+
+        if px >= doorX && bossDefeated {
             phase = .door
             var rng = SystemRandomNumberGenerator()
             let decoys = VaultWords.pool.filter { !keywords.contains($0) }.shuffled(using: &rng).prefix(min(4, 2 + level / 3))
@@ -2199,6 +2319,15 @@ struct VaultRunGame: View {
                 }
                 Text("Ekrana dokun: zıpla. İki kez dokun: çift zıpla. Hamam böceklerinin üstüne zıplayabilirsin.")
                     .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                if game.isBossLevel {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("⚠️ Bölüm sonu canavarı: \(game.bossName)").font(.subheadline.bold())
+                        Text(game.bossTip).font(.caption)
+                        Text("Arenada her zıplayış seni biraz ileri taşır.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                }
                 bigButton("Ezberledim, başla") { game.start() }
             }
         case .dead:
@@ -2344,6 +2473,40 @@ struct VaultRunGame: View {
                 context.draw(Text("🪴").font(.system(size: 30)), at: CGPoint(x: hx + 15, y: hz.y + 15))
             }
         }
+        // Boss
+        if game.isBossLevel && !game.bossDefeated {
+            context.opacity = game.bossHurt > 0 && Int(game.bossHurt * 10) % 2 == 0 ? 0.35 : 1
+            if game.level == 5 {
+                let squash = game.bossFlat > 0 ? 0.75 : (game.bossVY < 0 ? 1.15 : 1)
+                let w = 86 / squash, h = 60 * squash
+                let r = CGRect(x: game.bossX - cam - w / 2, y: game.bossY - h, width: w, height: h)
+                context.fill(Path(roundedRect: r, cornerRadius: h * 0.45), with: .color(Color(red: 0.35, green: 0.85, blue: 0.35)))
+                context.fill(Path(ellipseIn: CGRect(x: r.minX + w * 0.25, y: r.minY + h * 0.25, width: 12, height: 14)), with: .color(.white))
+                context.fill(Path(ellipseIn: CGRect(x: r.minX + w * 0.55, y: r.minY + h * 0.25, width: 12, height: 14)), with: .color(.white))
+                context.fill(Path(ellipseIn: CGRect(x: r.minX + w * 0.25 + 2, y: r.minY + h * 0.25 + 4, width: 6, height: 7)), with: .color(.black))
+                context.fill(Path(ellipseIn: CGRect(x: r.minX + w * 0.55 + 2, y: r.minY + h * 0.25 + 4, width: 6, height: 7)), with: .color(.black))
+                context.draw(Text("👑").font(.system(size: 22)), at: CGPoint(x: r.midX, y: r.minY - 6))
+                for b in game.balls {
+                    context.fill(Path(ellipseIn: CGRect(x: b - cam - 12, y: game.groundY - 24, width: 24, height: 24)),
+                                 with: .color(Color(red: 0.45, green: 0.9, blue: 0.4)))
+                }
+            } else {
+                let dancers = ["🕺", "💃", "🕺"]
+                for k in 0..<game.bossHP {
+                    let bounce = sin(game.time * 6 + Double(k)) * 4
+                    context.draw(Text(dancers[k]).font(.system(size: 48)),
+                                 at: CGPoint(x: game.bossX - cam + Double(k) * 38, y: game.groundY - 30 + bounce))
+                }
+                context.draw(Text("🧣").font(.system(size: 28)), at: CGPoint(x: game.mendil.x - cam, y: game.mendil.y))
+            }
+            context.opacity = 1
+            // Boss health
+            for i in 0..<3 {
+                context.draw(Text(i < game.bossHP ? "🟥" : "⬜️").font(.system(size: 14)),
+                             at: CGPoint(x: game.bossX - cam - 20 + Double(i) * 20, y: game.bossY - 120))
+            }
+        }
+
         // Stick figure
         let sx = game.px - cam
         let feet = game.py
