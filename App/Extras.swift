@@ -1,6 +1,7 @@
 import SwiftUI
 import UserNotifications
 import UniformTypeIdentifiers
+import AVFoundation
 import AppIntents
 import EventKit
 import WidgetKit
@@ -681,7 +682,7 @@ enum Tour {
                  text: "Arabanın Bluetooth’u ya da CarPlay’i kopunca yerini kendim kaydedebilirim. Bir kez kurman yeter:",
                  example: "Kestirmeler uygulaması → Otomasyon → +\n“Bluetooth” (ya da CarPlay) → arabanı seç\n“Bağlantı kesilince” → Hemen çalıştır\nEylem: “Park yerini kaydet”"),
         TourPage(icon: "gamecontroller.fill", title: "Hafıza oyunları",
-                 text: "Sırayı hatırla, eşini bul ve bilgi yarışması. Yarışmada senin eklediğin doğum günlerini de sorarım; oynadıkça ezberlersin."),
+                 text: "Kasa Koşusu, sırayı hatırla, eşini bul ve bilgi yarışması. Kasa Koşusu’nda kelimeleri ezberle, engelleri aş, kapıda sırayla gir. Yarışmada senin doğum günlerini de sorarım."),
         TourPage(icon: "tray.full.fill", title: "Geçmiş",
                  text: "Yaptığın işler Geçmiş’te durur. ⋯ ile geri yükle ya da tamamen sil."),
         TourPage(icon: "calendar", title: "Takvim ve özel günler",
@@ -1290,6 +1291,9 @@ struct GamesHub: View {
                     NavigationLink { PairsGame() } label: {
                         row("rectangle.on.rectangle.angled", "Eşini bul", "Kartları çevir, eşleri bul.", GameScores.best("pairs") == 0 ? "Henüz rekor yok" : "Rekor: \(GameScores.best("pairs")) hamle")
                     }
+                    NavigationLink { VaultRunGame() } label: {
+                        row("figure.run", "Kasa Koşusu", "Kelimeleri ezberle, engelleri aş, kasayı aç.", "Rekor: (GameScores.best("vault")). bölüm")
+                    }
                     NavigationLink { TriviaGame() } label: {
                         row("questionmark.bubble.fill", "Bilgi yarışması", "Genel kültür, tarihler ve senin özel günlerin.", "Rekor: \(GameScores.best("trivia"))/10")
                     }
@@ -1807,5 +1811,561 @@ extension TriviaBank {
         seen.formUnion(picked.map(\.0))
         UserDefaults.standard.set(Array(seen), forKey: "trivia.seen")
         return picked
+    }
+}
+
+// MARK: - Kasa Koşusu (runner + memory game)
+
+struct SeededRandom: RandomNumberGenerator {
+    var state: UInt64
+    init(_ seed: UInt64) { state = seed &+ 0x9E3779B97F4A7C15 }
+    mutating func next() -> UInt64 {
+        state = state &* 6364136223846793005 &+ 1442695040888963407
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        return z ^ (z >> 31)
+    }
+}
+
+enum VaultTheme {
+    struct Look { let name: String; let top: Color; let bottom: Color; let ground: Color; let decor: String }
+    static let looks: [Look] = [
+        Look(name: "Park", top: Color(red: 0.55, green: 0.80, blue: 0.98), bottom: Color(red: 0.85, green: 0.95, blue: 1.0), ground: Color(red: 0.36, green: 0.62, blue: 0.29), decor: "🌳"),
+        Look(name: "Mutfak", top: Color(red: 0.98, green: 0.92, blue: 0.80), bottom: Color(red: 1.0, green: 0.97, blue: 0.90), ground: Color(red: 0.62, green: 0.45, blue: 0.30), decor: "🍳"),
+        Look(name: "Metro", top: Color(red: 0.25, green: 0.27, blue: 0.32), bottom: Color(red: 0.45, green: 0.47, blue: 0.52), ground: Color(red: 0.20, green: 0.20, blue: 0.22), decor: "🚇"),
+        Look(name: "Hastane", top: Color(red: 0.85, green: 0.95, blue: 0.95), bottom: Color(red: 0.96, green: 1.0, blue: 1.0), ground: Color(red: 0.55, green: 0.70, blue: 0.75), decor: "🏥"),
+        Look(name: "Çöl", top: Color(red: 1.0, green: 0.80, blue: 0.45), bottom: Color(red: 1.0, green: 0.92, blue: 0.70), ground: Color(red: 0.85, green: 0.65, blue: 0.35), decor: "🌵"),
+        Look(name: "Okyanus", top: Color(red: 0.10, green: 0.40, blue: 0.70), bottom: Color(red: 0.35, green: 0.70, blue: 0.90), ground: Color(red: 0.90, green: 0.82, blue: 0.60), decor: "🐠"),
+        Look(name: "Orman", top: Color(red: 0.20, green: 0.45, blue: 0.30), bottom: Color(red: 0.45, green: 0.70, blue: 0.45), ground: Color(red: 0.30, green: 0.22, blue: 0.15), decor: "🍄"),
+        Look(name: "Gece şehri", top: Color(red: 0.08, green: 0.08, blue: 0.25), bottom: Color(red: 0.30, green: 0.20, blue: 0.45), ground: Color(red: 0.15, green: 0.15, blue: 0.20), decor: "🏙️"),
+        Look(name: "Volkan", top: Color(red: 0.35, green: 0.05, blue: 0.05), bottom: Color(red: 0.95, green: 0.45, blue: 0.10), ground: Color(red: 0.20, green: 0.12, blue: 0.10), decor: "🌋"),
+        Look(name: "Uzay", top: Color(red: 0.02, green: 0.02, blue: 0.08), bottom: Color(red: 0.15, green: 0.10, blue: 0.30), ground: Color(red: 0.55, green: 0.55, blue: 0.60), decor: "🪐"),
+    ]
+}
+
+enum VaultWords {
+    static let pool = ["elma", "anahtar", "zürafa", "şemsiye", "roket", "limon", "kaktüs", "pusula", "fener", "kurabiye",
+                       "balina", "gitar", "çorap", "mantar", "kale", "yastık", "ananas", "trompet", "ayna", "karpuz",
+                       "penguen", "saat", "bulut", "kertenkele", "pizza", "harita", "mum", "kirpi", "simit", "dürbün",
+                       "baykuş", "çaydanlık", "kamyon", "lale", "ahtapot", "zeytin", "kask", "fıstık", "yelken", "robot",
+                       "salyangoz", "kazak", "nar", "dinozor", "terlik", "ejderha", "kumbara", "midye", "bisiklet", "papağan"]
+    static let counts = [2, 3, 3, 4, 4, 5, 5, 6, 6, 7]
+}
+
+struct Segment { var x0: Double; var x1: Double; var y: Double }
+
+struct Hazard: Identifiable {
+    enum Kind { case box, roach, pendulum, croc, shark, pot }
+    let id = UUID()
+    var kind: Kind
+    var x: Double
+    var y: Double
+    var w: Double = 34
+    var h: Double = 34
+    var vx: Double = 0
+    var vy: Double = 0
+    var minX: Double = 0
+    var maxX: Double = 0
+    var phase: Double = 0
+    var active = false
+    var dead = false
+}
+
+@Observable
+final class VaultGame {
+    enum Phase { case intro, playing, dead, door, levelDone, gameOver, won }
+
+    var phase: Phase = .intro
+    var level = 1
+    var lives = 1
+    var keywords: [String] = []
+    var choices: [String] = []
+    var entered: [String] = []
+    var message: String?
+    var mistakesThisLevel = 0
+
+    // World
+    var size = CGSize(width: 390, height: 600)
+    var segments: [Segment] = []
+    var hazards: [Hazard] = []
+    var doorX: Double = 0
+    var length: Double = 0
+    var groundY: Double = 450
+
+    // Player
+    var px: Double = 60
+    var py: Double = 450
+    var vy: Double = 0
+    var jumps = 0
+    var runPhase: Double = 0
+    var time: Double = 0
+    private var last: Date?
+
+    private let synth = AVSpeechSynthesizer()
+
+    var theme: VaultTheme.Look { VaultTheme.looks[(level - 1) % VaultTheme.looks.count] }
+    var speed: Double { 170 + Double(level) * 14 }
+    var progress: Double { min(1, max(0, px / max(1, doorX))) }
+
+    func newGame() {
+        level = 1; lives = 1
+        prepareLevel(newWords: true)
+    }
+
+    func prepareLevel(newWords: Bool) {
+        if newWords {
+            var rng = SystemRandomNumberGenerator()
+            keywords = Array(VaultWords.pool.shuffled(using: &rng).prefix(VaultWords.counts[level - 1]))
+            mistakesThisLevel = 0
+        }
+        build()
+        entered = []
+        message = nil
+        phase = .intro
+    }
+
+    func start() { last = nil; phase = .playing }
+
+    private func build() {
+        let H = Double(size.height)
+        groundY = H * 0.78
+        var rng = SeededRandom(UInt64(level) * 7919 + 13)
+        segments = []
+        hazards = []
+        var x = 0.0
+        segments.append(Segment(x0: -200, x1: 420, y: groundY))
+        x = 420
+        length = 1700 + Double(level) * 450
+        let gapMax = min(150.0, 70 + Double(level) * 8)
+        let density = 0.35 + Double(level) * 0.05
+        while x < length {
+            let roll = Double.random(in: 0...1, using: &rng)
+            if roll < 0.18 + Double(level) * 0.01 {
+                // gap, sometimes with a jumping shark
+                let w = Double.random(in: 60...gapMax, using: &rng)
+                if level >= 3 && Bool.random(using: &rng) {
+                    hazards.append(Hazard(kind: .shark, x: x + w / 2 - 17, y: H + 40, w: 34, h: 40, phase: Double.random(in: 0...6, using: &rng)))
+                }
+                x += w
+                continue
+            }
+            var y = groundY
+            if roll < 0.40 && level >= 2 { y = groundY - Double.random(in: 40...70, using: &rng) }        // upper floor
+            else if roll < 0.58 && level >= 2 { y = groundY + Double.random(in: 35...55, using: &rng) }   // lower floor
+            let w = Double.random(in: 260...480, using: &rng)
+            segments.append(Segment(x0: x, x1: x + w, y: y))
+            // obstacles on this piece
+            var ox = x + 90
+            while ox < x + w - 60 {
+                if Double.random(in: 0...1, using: &rng) < density {
+                    var kinds: [Hazard.Kind] = [.box, .roach]
+                    if level >= 2 { kinds.append(.pot) }
+                    if level >= 4 { kinds.append(.pendulum) }
+                    if level >= 5 { kinds.append(.croc) }
+                    if level >= 6 { kinds += [.roach, .pendulum] }
+                    switch kinds.randomElement(using: &rng)! {
+                    case .box:
+                        let tall = level >= 3 && Bool.random(using: &rng)
+                        hazards.append(Hazard(kind: .box, x: ox, y: y - (tall ? 58 : 32), w: 32, h: tall ? 58 : 32))
+                    case .roach:
+                        let sp = 40 + Double(level) * 8
+                        hazards.append(Hazard(kind: .roach, x: ox, y: y - 22, w: 34, h: 22, vx: Bool.random(using: &rng) ? sp : -sp,
+                                              minX: max(x + 10, ox - 70), maxX: min(x + w - 44, ox + 70)))
+                    case .pot:
+                        hazards.append(Hazard(kind: .pot, x: ox, y: -60, w: 30, h: 30, minX: y - 30))
+                    case .pendulum:
+                        hazards.append(Hazard(kind: .pendulum, x: ox, y: y - 230, w: 34, h: 34, phase: Double.random(in: 0...6, using: &rng)))
+                    case .croc:
+                        let high = Bool.random(using: &rng)
+                        hazards.append(Hazard(kind: .croc, x: ox + 300, y: y - (high ? 120 : 46), w: 46, h: 30, vx: -(110 + Double(level) * 10)))
+                    case .shark: break
+                    }
+                    ox += Double.random(in: 150...230, using: &rng) - Double(level) * 5
+                } else {
+                    ox += 120
+                }
+            }
+            x += w
+        }
+        segments.append(Segment(x0: x, x1: x + 520, y: groundY))
+        doorX = x + 380
+        px = 60; py = groundY; vy = 0; jumps = 0; time = 0
+    }
+
+    func jump() {
+        guard phase == .playing, jumps < 2 else { return }
+        vy = jumps == 0 ? -560 : -480
+        jumps += 1
+    }
+
+    func step(_ date: Date) {
+        guard phase == .playing else { last = nil; return }
+        let dt = min(1.0 / 30, last.map { date.timeIntervalSince($0) } ?? 0)
+        last = date
+        guard dt > 0 else { return }
+        time += dt
+        let H = Double(size.height)
+
+        // Player
+        let oldBottom = py
+        px += speed * dt
+        vy += 1500 * dt
+        py += vy * dt
+        runPhase += dt * 12
+        var grounded = false
+        for s in segments where px + 10 > s.x0 && px - 10 < s.x1 {
+            if vy >= 0 && oldBottom <= s.y + 1 && py >= s.y {
+                py = s.y; vy = 0; jumps = 0; grounded = true
+            } else if py > s.y + 4 && oldBottom > s.y + 4 && abs(px - s.x0) < 14 {
+                die("Duvara çarptın!"); return
+            }
+        }
+        _ = grounded
+        if py > H + 60 { die("Çukura düştün!"); return }
+
+        let player = CGRect(x: px - 11, y: py - 50, width: 22, height: 50)
+
+        for i in hazards.indices where !hazards[i].dead {
+            var hz = hazards[i]
+            switch hz.kind {
+            case .roach:
+                hz.x += hz.vx * dt
+                if hz.x < hz.minX || hz.x > hz.maxX { hz.vx = -hz.vx; hz.x = min(max(hz.x, hz.minX), hz.maxX) }
+            case .pendulum:
+                hz.active = true
+            case .croc:
+                if !hz.active && hz.x - px < 650 { hz.active = true }
+                if hz.active { hz.x += hz.vx * dt }
+            case .shark:
+                let t = time * 1.6 + hz.phase
+                hz.y = H + 40 - (sin(t) * 0.5 + 0.5) * (H + 40 - (groundY - 150))
+            case .pot:
+                if !hz.active && px > hz.x - 190 { hz.active = true }
+                if hz.active && hz.y < hz.minX {
+                    hz.vy += 900 * dt; hz.y = min(hz.minX, hz.y + hz.vy * dt)
+                }
+            case .box: break
+            }
+            hazards[i] = hz
+
+            let rect: CGRect
+            if hz.kind == .pendulum {
+                let p = pendulumPoint(hz)
+                rect = CGRect(x: p.x - 16, y: p.y - 16, width: 32, height: 32)
+            } else {
+                rect = CGRect(x: hz.x, y: hz.y, width: hz.w, height: hz.h).insetBy(dx: 3, dy: 3)
+            }
+            if player.intersects(rect) {
+                if hz.kind == .roach && vy > 0 && oldBottom <= hz.y + 8 {
+                    hazards[i].dead = true
+                    vy = -420
+                    say("Lü lü lü, doktor yok mu?")
+                    message = "🪳 “Lü lü lü, doktor yok muu?”"
+                    Task { @MainActor in try? await Task.sleep(for: .seconds(2)); if self.message?.hasPrefix("🪳") == true { self.message = nil } }
+                    continue
+                }
+                switch hz.kind {
+                case .roach: die("Hamam böceği seni yakaladı 🪳")
+                case .pendulum: die("Balta denk geldi 🪓")
+                case .croc: die("Bombacı timsah! 🐊💣")
+                case .shark: die("Spor ayakkabılı köpekbalığı 🦈👟")
+                case .pot: die("Kafana saksı düştü 🪴")
+                case .box: die("Kutuya takıldın 📦")
+                }
+                return
+            }
+        }
+
+        if px >= doorX {
+            phase = .door
+            var rng = SystemRandomNumberGenerator()
+            let decoys = VaultWords.pool.filter { !keywords.contains($0) }.shuffled(using: &rng).prefix(min(4, 2 + level / 3))
+            choices = (keywords + decoys).shuffled(using: &rng)
+            entered = []
+        }
+    }
+
+    func pendulumPoint(_ hz: Hazard) -> CGPoint {
+        let angle = sin(time * (1.6 + Double(level) * 0.08) + hz.phase) * 1.05
+        let len = 190.0
+        return CGPoint(x: hz.x + sin(angle) * len, y: hz.y + cos(angle) * len)
+    }
+
+    private func die(_ why: String) {
+        lives -= 1
+        mistakesThisLevel += 1
+        message = why
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+        phase = lives <= 0 ? .gameOver : .dead
+        if phase == .gameOver { GameScores.record("vault", level - 1) }
+    }
+
+    func retry() { prepareLevel(newWords: false) }
+
+    func pick(_ word: String) {
+        guard phase == .door else { return }
+        entered.append(word)
+        if entered.count == keywords.count {
+            if entered == keywords {
+                if mistakesThisLevel == 0 { lives += 1 }
+                GameScores.record("vault", level)
+                say("Kasa açıldı!")
+                phase = level == 10 ? .won : .levelDone
+            } else {
+                lives -= 1
+                mistakesThisLevel += 1
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+                if lives <= 0 { message = "Yanlış şifre!"; phase = .gameOver; GameScores.record("vault", level - 1) }
+                else { message = "Yanlış sıra! 1 can gitti."; entered = [] }
+            }
+        }
+    }
+
+    func undo() { if !entered.isEmpty { entered.removeLast() } }
+
+    func nextLevel() { level += 1; prepareLevel(newWords: true) }
+
+    private func say(_ text: String) {
+        let u = AVSpeechUtterance(string: text)
+        u.voice = AVSpeechSynthesisVoice(language: "tr-TR")
+        u.rate = 0.48
+        u.pitchMultiplier = 1.5
+        synth.speak(u)
+    }
+}
+
+struct VaultRunGame: View {
+    @State private var game = VaultGame()
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                TimelineView(.animation(paused: game.phase != .playing)) { timeline in
+                    Canvas { context, size in draw(context, size) }
+                        .onChange(of: timeline.date) { _, date in game.step(date) }
+                }
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { game.jump() }
+
+                VStack {
+                    hud
+                    if let message = game.message, game.phase == .playing {
+                        Text(message).font(.headline).padding(10).background(.ultraThinMaterial, in: Capsule())
+                    }
+                    Spacer()
+                }.padding()
+
+                overlay
+            }
+            .onAppear {
+                game.size = geo.size
+                game.newGame()
+            }
+        }
+        .navigationTitle("Kasa Koşusu").navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+    }
+
+    private var hud: some View {
+        HStack(spacing: 12) {
+            Text("Bölüm \(game.level)").font(.headline)
+            Text(game.theme.decor + " " + game.theme.name).font(.subheadline)
+            Spacer()
+            Text(String(repeating: "❤️", count: max(0, min(game.lives, 8))) + (game.lives > 8 ? " +\(game.lives - 8)" : ""))
+        }
+        .padding(10).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(alignment: .bottom) {
+            GeometryReader { g in
+                Capsule().fill(accent).frame(width: g.size.width * game.progress, height: 3)
+            }.frame(height: 3).padding(.horizontal, 10)
+        }
+    }
+
+    @ViewBuilder private var overlay: some View {
+        switch game.phase {
+        case .intro:
+            card {
+                Text("Bölüm \(game.level) · \(game.theme.name)").font(.title2.bold())
+                Text("Bu kelimeleri sırasıyla ezberle. Sondaki kasa kapısı bunları soracak.")
+                    .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                VStack(spacing: 8) {
+                    ForEach(Array(game.keywords.enumerated()), id: \.offset) { i, word in
+                        Text("\(i + 1). \(word)").font(.title3.bold())
+                            .frame(maxWidth: .infinity).padding(.vertical, 8)
+                            .background(accent.opacity(0.25), in: RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+                Text("Ekrana dokun: zıpla. İki kez dokun: çift zıpla. Hamam böceklerinin üstüne zıplayabilirsin.")
+                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                bigButton("Ezberledim, başla") { game.start() }
+            }
+        case .dead:
+            card {
+                Text("💥").font(.system(size: 54))
+                Text(game.message ?? "").font(.title3.bold()).multilineTextAlignment(.center)
+                Text("Kalan can: \(game.lives)").foregroundStyle(.secondary)
+                bigButton("Bölümü tekrar dene") { game.retry() }
+            }
+        case .door:
+            card {
+                Text("🔐 Kasa kapısı").font(.title2.bold())
+                Text("Kelimeleri doğru sırayla seç.").font(.subheadline).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    ForEach(0..<game.keywords.count, id: \.self) { i in
+                        Text(i < game.entered.count ? game.entered[i] : "•")
+                            .font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.6)
+                            .frame(maxWidth: .infinity, minHeight: 34)
+                            .background(i < game.entered.count ? accent : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+                if let message = game.message { Text(message).font(.subheadline.bold()).foregroundStyle(.red) }
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                    ForEach(game.choices, id: \.self) { word in
+                        Button(word) { game.pick(word) }
+                            .font(.subheadline.bold()).foregroundStyle(.primary)
+                            .frame(maxWidth: .infinity, minHeight: 40)
+                            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+                            .disabled(game.entered.contains(word))
+                            .opacity(game.entered.contains(word) ? 0.35 : 1)
+                    }
+                }
+                Button("Son seçimi sil") { game.undo() }.font(.footnote.bold()).disabled(game.entered.isEmpty)
+            }
+        case .levelDone:
+            card {
+                Text("🎉 Kasa açıldı!").font(.title2.bold())
+                Text(game.mistakesThisLevel == 0 ? "Hatasız geçtin, +1 can kazandın!" : "Bölüm tamam.").foregroundStyle(.secondary)
+                Text("Can: \(game.lives)").font(.headline)
+                bigButton("Bölüm \(game.level + 1)") { game.nextLevel() }
+            }
+        case .gameOver:
+            card {
+                Text("☠️ Oyun bitti").font(.title2.bold())
+                Text(game.message ?? "").multilineTextAlignment(.center)
+                if game.phase == .gameOver, !game.keywords.isEmpty {
+                    Text("Doğru sıra: " + game.keywords.joined(separator: " → ")).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+                Text("Rekor: \(GameScores.best("vault")). bölüm").font(.subheadline.bold())
+                bigButton("Baştan başla") { game.newGame() }
+            }
+        case .won:
+            card {
+                Text("🏆").font(.system(size: 60))
+                Text("10 bölümün hepsini bitirdin!").font(.title2.bold()).multilineTextAlignment(.center)
+                Text("Hafızan kasa gibi.").foregroundStyle(.secondary)
+                bigButton("Yeniden oyna") { game.newGame() }
+            }
+        case .playing:
+            EmptyView()
+        }
+    }
+
+    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        ZStack {
+            Color.black.opacity(0.35).ignoresSafeArea()
+            VStack(spacing: 14) { content() }
+                .padding(22).frame(maxWidth: 360)
+                .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 26))
+                .padding(20)
+        }
+    }
+
+    private func bigButton(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.headline).foregroundStyle(.black)
+                .frame(maxWidth: .infinity).padding(.vertical, 14).background(accent, in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
+
+    private func draw(_ base: GraphicsContext, _ size: CGSize) {
+        var context = base
+        let look = game.theme
+        let cam = game.px - Double(size.width) * 0.3
+        // Sky
+        context.fill(Path(CGRect(origin: .zero, size: size)),
+                     with: .linearGradient(Gradient(colors: [look.top, look.bottom]), startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+        // Parallax decor
+        let spacing = 260.0
+        let offset = (cam * 0.3).truncatingRemainder(dividingBy: spacing)
+        var x = -offset
+        var n = 0
+        while x < Double(size.width) + spacing {
+            let y = game.groundY - 70 - Double(n % 3) * 20
+            context.opacity = 0.35
+            context.draw(Text(look.decor).font(.system(size: 54)), at: CGPoint(x: x, y: y))
+            context.opacity = 1
+            x += spacing; n += 1
+        }
+        // Ground
+        for s in game.segments {
+            let rx = s.x0 - cam
+            guard rx < Double(size.width), s.x1 - cam > 0 else { continue }
+            let rect = CGRect(x: rx, y: s.y, width: s.x1 - s.x0, height: Double(size.height) - s.y + 40)
+            context.fill(Path(rect), with: .color(look.ground))
+            context.fill(Path(CGRect(x: rx, y: s.y, width: s.x1 - s.x0, height: 5)), with: .color(.white.opacity(0.25)))
+        }
+        // Door
+        let dx = game.doorX - cam
+        if dx < Double(size.width) + 60 {
+            let door = CGRect(x: dx, y: game.groundY - 110, width: 70, height: 110)
+            context.fill(Path(roundedRect: door, cornerRadius: 10), with: .color(Color(white: 0.55)))
+            context.stroke(Path(roundedRect: door, cornerRadius: 10), with: .color(.black.opacity(0.6)), lineWidth: 3)
+            context.stroke(Path(ellipseIn: CGRect(x: dx + 17, y: game.groundY - 82, width: 36, height: 36)), with: .color(accent), lineWidth: 5)
+            context.draw(Text("🔐").font(.system(size: 22)), at: CGPoint(x: dx + 35, y: game.groundY - 64))
+        }
+        // Hazards
+        for hz in game.hazards where !hz.dead {
+            let hx = hz.x - cam
+            guard hx > -260, hx < Double(size.width) + 260 else { continue }
+            switch hz.kind {
+            case .box:
+                let r = CGRect(x: hx, y: hz.y, width: hz.w, height: hz.h)
+                context.fill(Path(roundedRect: r, cornerRadius: 4), with: .color(Color(red: 0.72, green: 0.52, blue: 0.30)))
+                context.stroke(Path(roundedRect: r, cornerRadius: 4), with: .color(.black.opacity(0.4)), lineWidth: 2)
+            case .roach:
+                var c = context
+                if hz.vx > 0 { c.translateBy(x: hx + hz.w / 2, y: 0); c.scaleBy(x: -1, y: 1); c.translateBy(x: -(hx + hz.w / 2), y: 0) }
+                c.draw(Text("🪳").font(.system(size: 30)), at: CGPoint(x: hx + hz.w / 2, y: hz.y + hz.h / 2))
+            case .pendulum:
+                let p = game.pendulumPoint(hz)
+                var line = Path(); line.move(to: CGPoint(x: hx, y: hz.y)); line.addLine(to: CGPoint(x: p.x - cam, y: p.y))
+                context.stroke(line, with: .color(.gray), lineWidth: 3)
+                context.fill(Path(ellipseIn: CGRect(x: hx - 5, y: hz.y - 5, width: 10, height: 10)), with: .color(.gray))
+                context.draw(Text("🪓").font(.system(size: 34)), at: CGPoint(x: p.x - cam, y: p.y))
+            case .croc:
+                context.draw(Text("🐊").font(.system(size: 36)), at: CGPoint(x: hx + 22, y: hz.y + 14))
+                context.draw(Text("💣").font(.system(size: 18)), at: CGPoint(x: hx + 26, y: hz.y + 34))
+            case .shark:
+                context.draw(Text("🦈").font(.system(size: 38)), at: CGPoint(x: hx + 17, y: hz.y + 16))
+                context.draw(Text("👟").font(.system(size: 16)), at: CGPoint(x: hx + 30, y: hz.y + 38))
+            case .pot:
+                context.draw(Text("🪴").font(.system(size: 30)), at: CGPoint(x: hx + 15, y: hz.y + 15))
+            }
+        }
+        // Stick figure
+        let sx = game.px - cam
+        let feet = game.py
+        let ink = look.top.luminanceIsDark ? Color.white : Color.black
+        let swing = game.vy == 0 ? sin(game.runPhase) * 9 : 6
+        var body = Path()
+        body.addEllipse(in: CGRect(x: sx - 8, y: feet - 50, width: 16, height: 16))
+        body.move(to: CGPoint(x: sx, y: feet - 34)); body.addLine(to: CGPoint(x: sx, y: feet - 16))
+        body.move(to: CGPoint(x: sx, y: feet - 16)); body.addLine(to: CGPoint(x: sx + swing, y: feet))
+        body.move(to: CGPoint(x: sx, y: feet - 16)); body.addLine(to: CGPoint(x: sx - swing, y: feet))
+        body.move(to: CGPoint(x: sx, y: feet - 29)); body.addLine(to: CGPoint(x: sx + 10, y: feet - 22 - swing / 2))
+        body.move(to: CGPoint(x: sx, y: feet - 29)); body.addLine(to: CGPoint(x: sx - 10, y: feet - 22 + swing / 2))
+        context.stroke(body, with: .color(ink), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+    }
+}
+
+extension Color {
+    /// Rough check used to pick a readable stick-figure colour on dark skies.
+    var luminanceIsDark: Bool {
+        let ui = UIColor(self)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        ui.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return (0.299 * r + 0.587 * g + 0.114 * b) < 0.45
     }
 }
