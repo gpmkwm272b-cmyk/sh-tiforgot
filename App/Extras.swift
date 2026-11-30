@@ -2324,7 +2324,9 @@ final class VaultGame {
                 let t = time * 1.6 + hz.phase
                 hz.y = H + 40 - (sin(t) * 0.5 + 0.5) * (H + 40 - (groundY - 150))
             case .pot:
-                if !hz.active && px > hz.x - 190 { hz.active = true }
+                // Drop early enough to land ~0.6 s before the runner arrives; then it is a pot to jump over.
+                let fallTime = (2 * (hz.minX - hz.y) / 900).squareRoot()
+                if !hz.active && hz.x - px < speed * (fallTime + 0.6) + 40 { hz.active = true }
                 if hz.active && hz.y < hz.minX {
                     hz.vy += 900 * dt; hz.y = min(hz.minX, hz.y + hz.vy * dt)
                 }
@@ -2859,6 +2861,13 @@ struct VaultRunGame: View {
                 context.draw(Text("🦈").font(.system(size: 38)), at: CGPoint(x: hx + 17, y: hz.y + 16))
                 context.draw(Text("👟").font(.system(size: 16)), at: CGPoint(x: hx + 30, y: hz.y + 38))
             case .pot:
+                // While falling: a growing shadow and a warning where it will land.
+                if hz.y < hz.minX - 1 {
+                    let near = hz.active ? min(1, max(0.2, (hz.y + 60) / max(1, hz.minX + 60))) : 0.25
+                    let w = 14 + 26 * near
+                    context.fill(Path(ellipseIn: CGRect(x: hx + 15 - w / 2, y: hz.minX + 26, width: w, height: 7)), with: .color(.black.opacity(0.35 * near + 0.1)))
+                    if hz.active { context.draw(Text("⚠️").font(.system(size: 14)), at: CGPoint(x: hx + 15, y: hz.minX + 8)) }
+                }
                 context.draw(Text("🪴").font(.system(size: 30)), at: CGPoint(x: hx + 15, y: hz.y + 15))
             }
         }
