@@ -3,6 +3,7 @@ import UserNotifications
 import UniformTypeIdentifiers
 import AVFoundation
 import LocalAuthentication
+import AudioToolbox
 import AppIntents
 import EventKit
 import WidgetKit
@@ -1879,7 +1880,18 @@ struct Hazard: Identifiable {
 
 @Observable
 final class VaultGame {
-    enum Phase { case intro, playing, dead, door, levelDone, gameOver, won }
+    enum Phase { case intro, playing, paused, quiz, dead, door, levelDone, gameOver, won }
+    enum Difficulty: Int, CaseIterable { case easy, normal, hard
+        var title: String { ["Kolay", "Normal", "Zor"][rawValue] }
+        var speed: Double { [0.82, 1.0, 1.12][rawValue] }
+        var density: Double { [0.75, 1.0, 1.2][rawValue] }
+    }
+    enum GemColor: Int, CaseIterable { case red, green, blue, yellow
+        var name: String { ["kırmızı", "yeşil", "mavi", "sarı"][rawValue] }
+        var color: Color { [Color.red, Color.green, Color.blue, Color.yellow][rawValue] }
+    }
+    struct Gem { var x: Double; var y: Double; var color: GemColor; var taken = false }
+    struct Pickup { var x: Double; var y: Double; var taken = false }
 
     var phase: Phase = .intro
     var level = 1
@@ -1889,6 +1901,50 @@ final class VaultGame {
     var entered: [String] = []
     var message: String?
     var mistakesThisLevel = 0
+
+    // Settings kept between games
+    var difficulty: Difficulty = Difficulty(rawValue: UserDefaults.standard.integer(forKey: "vault.difficulty")) ?? .normal {
+        didSet { UserDefaults.standard.set(difficulty.rawValue, forKey: "vault.difficulty") }
+    }
+    var sound: Bool = UserDefaults.standard.object(forKey: "vault.sound") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(sound, forKey: "vault.sound") }
+    }
+    var skin: Int = UserDefaults.standard.integer(forKey: "vault.skin") {
+        didSet { UserDefaults.standard.set(skin, forKey: "vault.skin") }
+    }
+    var totalGems: Int = UserDefaults.standard.integer(forKey: "vault.gems") {
+        didSet { UserDefaults.standard.set(totalGems, forKey: "vault.gems") }
+    }
+    static let skins: [(name: String, emoji: String, cost: Int)] = [("Sade", "", 0), ("Şapka", "🎩", 10), ("Güneş gözlüğü", "🕶️", 30), ("Hırsız maskesi", "🥷", 60), ("Taç", "👑", 100)]
+
+    // Memory difficulty
+    var wordsTime: Double? {
+        switch difficulty {
+        case .easy: nil
+        case .normal: 4 + Double(keywords.count) * 1.5
+        case .hard: 2 + Double(keywords.count)
+        }
+    }
+    var reverseOrder: Bool { (difficulty == .hard && level % 2 == 0) || (difficulty == .normal && level >= 9) }
+    var expected: [String] { reverseOrder ? Array(keywords.reversed()) : keywords }
+
+    // Gems
+    var gems: [Gem] = []
+    var gemRule: (color: GemColor, only: Bool) = (.green, true)
+    var gemsThisLevel = 0
+    var ruleText: String { gemRule.only ? "Sadece \(gemRule.color.name.uppercased()) elmasları topla, diğerleri öldürür!" : "\(gemRule.color.name.uppercased()) elmaslara dokunma, diğerlerini topla!" }
+
+    // Shield
+    var shields: [Pickup] = []
+    var shield = false
+    var invulnerable: Double = 0
+    var quiz: TriviaQuestion?
+    var quizPicked: String?
+
+    // Checkpoint
+    var checkpointX: Double = 0
+    var checkpointY: Double = 0
+    var checkpointReached = false
 
     // World
     var size = CGSize(width: 390, height: 600)
@@ -1910,11 +1966,11 @@ final class VaultGame {
     private let synth = AVSpeechSynthesizer()
 
     var theme: VaultTheme.Look { VaultTheme.looks[(level - 1) % VaultTheme.looks.count] }
-    var speed: Double { 170 + Double(level) * 14 }
+    var speed: Double { (170 + Double(level) * 14) * difficulty.speed }
     var progress: Double { min(1, max(0, px / max(1, doorX))) }
 
     func newGame() {
-        level = 1; lives = 1
+        level = 1; lives = difficulty == .easy ? 2 : 1
         prepareLevel(newWords: true)
     }
 
@@ -1923,31 +1979,37 @@ final class VaultGame {
             var rng = SystemRandomNumberGenerator()
             keywords = Array(VaultWords.pool.shuffled(using: &rng).prefix(VaultWords.counts[level - 1]))
             mistakesThisLevel = 0
+            checkpointReached = false
+            gemRule = (GemColor.allCases.randomElement(using: &rng)!, Bool.random(using: &rng))
         }
         build()
+        if checkpointReached { px = checkpointX; py = checkpointY }
         entered = []
         message = nil
+        shield = false
         phase = .intro
     }
 
     func start() { last = nil; phase = .playing }
+    func pause() { if phase == .playing { phase = .paused } }
+    func resume() { if phase == .paused { last = nil; phase = .playing } }
 
     private func build() {
         let H = Double(size.height)
         groundY = H * 0.78
         var rng = SeededRandom(UInt64(level) * 7919 + 13)
-        segments = []
-        hazards = []
+        segments = []; hazards = []; gems = []; shields = []
         var x = 0.0
         segments.append(Segment(x0: -200, x1: 420, y: groundY))
         x = 420
         length = 1700 + Double(level) * 450
-        let gapMax = min(150.0, 70 + Double(level) * 8)
-        let density = 0.35 + Double(level) * 0.05
+        let gapMax = min(150.0, 70 + Double(level) * 8) * (difficulty == .easy ? 0.85 : 1)
+        let density = (0.35 + Double(level) * 0.05) * difficulty.density
+        var shieldPlaced = 0
+        let shieldTarget = level >= 6 ? 2 : 1
         while x < length {
             let roll = Double.random(in: 0...1, using: &rng)
             if roll < 0.18 + Double(level) * 0.01 {
-                // gap, sometimes with a jumping shark
                 let w = Double.random(in: 60...gapMax, using: &rng)
                 if level >= 3 && Bool.random(using: &rng) {
                     hazards.append(Hazard(kind: .shark, x: x + w / 2 - 17, y: H + 40, w: 34, h: 40, phase: Double.random(in: 0...6, using: &rng)))
@@ -1956,11 +2018,10 @@ final class VaultGame {
                 continue
             }
             var y = groundY
-            if roll < 0.40 && level >= 2 { y = groundY - Double.random(in: 40...70, using: &rng) }        // upper floor
-            else if roll < 0.58 && level >= 2 { y = groundY + Double.random(in: 35...55, using: &rng) }   // lower floor
+            if roll < 0.40 && level >= 2 { y = groundY - Double.random(in: 40...70, using: &rng) }
+            else if roll < 0.58 && level >= 2 { y = groundY + Double.random(in: 35...55, using: &rng) }
             let w = Double.random(in: 260...480, using: &rng)
             segments.append(Segment(x0: x, x1: x + w, y: y))
-            // obstacles on this piece
             var ox = x + 90
             while ox < x + w - 60 {
                 if Double.random(in: 0...1, using: &rng) < density {
@@ -1974,7 +2035,7 @@ final class VaultGame {
                         let tall = level >= 3 && Bool.random(using: &rng)
                         hazards.append(Hazard(kind: .box, x: ox, y: y - (tall ? 58 : 32), w: 32, h: tall ? 58 : 32))
                     case .roach:
-                        let sp = 40 + Double(level) * 8
+                        let sp = (40 + Double(level) * 8) * difficulty.speed
                         hazards.append(Hazard(kind: .roach, x: ox, y: y - 22, w: 34, h: 22, vx: Bool.random(using: &rng) ? sp : -sp,
                                               minX: max(x + 10, ox - 70), maxX: min(x + w - 44, ox + 70)))
                     case .pot:
@@ -1983,24 +2044,41 @@ final class VaultGame {
                         hazards.append(Hazard(kind: .pendulum, x: ox, y: y - 230, w: 34, h: 34, phase: Double.random(in: 0...6, using: &rng)))
                     case .croc:
                         let high = Bool.random(using: &rng)
-                        hazards.append(Hazard(kind: .croc, x: ox + 300, y: y - (high ? 120 : 46), w: 46, h: 30, vx: -(110 + Double(level) * 10)))
+                        hazards.append(Hazard(kind: .croc, x: ox + 300, y: y - (high ? 120 : 46), w: 46, h: 30, vx: -(110 + Double(level) * 10) * difficulty.speed))
                     case .shark: break
                     }
                     ox += Double.random(in: 150...230, using: &rng) - Double(level) * 5
                 } else {
-                    ox += 120
+                    // A free spot: gems (on the running line or up in the air) or a shield.
+                    if shieldPlaced < shieldTarget && x > length * Double(shieldPlaced + 1) / Double(shieldTarget + 1) {
+                        shields.append(Pickup(x: ox + 30, y: y - 100)); shieldPlaced += 1
+                    } else {
+                        let high = Bool.random(using: &rng)
+                        for k in 0..<3 {
+                            gems.append(Gem(x: ox + Double(k) * 34, y: y - (high ? 105 : 26),
+                                            color: GemColor.allCases.randomElement(using: &rng)!))
+                        }
+                    }
+                    ox += 140
                 }
             }
             x += w
         }
+        // Checkpoint on a ground-level piece near the middle.
+        let mid = length / 2
+        if let cp = segments.filter({ $0.y == groundY && $0.x1 - $0.x0 > 200 }).min(by: { abs($0.x0 - mid) < abs($1.x0 - mid) }) {
+            checkpointX = cp.x0 + 50; checkpointY = cp.y
+            hazards.removeAll { $0.x > cp.x0 - 20 && $0.x < cp.x0 + 160 && $0.kind != .pendulum }
+        }
         if isBossLevel {
-            // A flat arena: running stops here until the boss is beaten.
             segments.append(Segment(x0: x, x1: x + 1200, y: groundY))
             arenaX = x + 160
-            bossHome = arenaX + 330
+            bossHome = arenaX + 300
             bossX = bossHome; bossY = groundY; bossVX = 0; bossVY = 0
-            bossHP = 3; bossTimer = 1.4; bossFlat = 0; bossHurt = 0; bossToPlayer = true
+            bossHP = level == 5 ? 20 : 3
+            bossTimer = 1.4; bossFlat = 0; bossHurt = 0; bossToPlayer = true
             balls = []; bossDefeated = false
+            slimeRequest = nil; slimeOptions = []; slimeTimer = 0
             doorX = arenaX + 650
         } else {
             segments.append(Segment(x0: x, x1: x + 520, y: groundY))
@@ -2009,6 +2087,7 @@ final class VaultGame {
             doorX = x + 380
         }
         px = 60; py = groundY; vy = 0; pvx = 0; jumps = 0; time = 0; announcedBoss = false
+        gemsThisLevel = 0; invulnerable = 0
     }
 
     // MARK: Boss state (levels 5 and 10)
@@ -2016,13 +2095,14 @@ final class VaultGame {
     var bossName: String { level == 5 ? "Slime Ustası" : "Halay Başı" }
     var bossTip: String {
         level == 5
-            ? "TikTok'un slime ustası yolu kesti! Sana doğru zıplayıp gelir: üstüne konmadan kenara kaçma, yere indiği an kafasına zıpla. Yuvarlanan slime toplarının üstünden atla. 3 vuruşta erir."
+            ? "TikTok canlı yayınındaki slime ustası malzeme istiyor! “Köpük ekle!”, “Sim ekle!” diye bağırır: ekranın altındaki doğru malzemeye hızlıca bas. Yanlış ya da geç kalırsan slime topu fırlatır, üstünden zıpla. 20 doğru malzemede slime patlar."
             : "Halay başladı! Üç kişilik halay ekibi mendil sallayarak yaklaşıyor. Mendil öbür taraftayken öndekinin kafasına zıpla. Üçünü de oyundan çıkar."
     }
     var arenaX: Double = .infinity
     var inArena: Bool { !bossDefeated && px >= arenaX }
     var bossDefeated = true
     var bossHP = 3
+    var bossMaxHP: Int { level == 5 ? 20 : 3 }
     var bossX: Double = 0
     var bossY: Double = 0
     var bossVX: Double = 0
@@ -2036,6 +2116,15 @@ final class VaultGame {
     var pvx: Double = 0
     var announcedBoss = false
 
+    // Slime boss: TikTok-live style ingredient requests
+    static let ingredients: [(name: String, emoji: String)] = [("Su", "💧"), ("Köpük", "🫧"), ("Sim", "✨"), ("Tutkal", "🧴"), ("Aktivatör", "🧪"),
+                                                               ("Boya", "🎨"), ("Köpük boncuk", "⚪️"), ("Kil", "🟤"), ("Tıraş köpüğü", "🪒"), ("Kalp süs", "💖")]
+    var slimeRequest: String?
+    var slimeOptions: [String] = []
+    var slimeTimer: Double = 0
+    var slimeTimeLimit: Double = 3
+    var slimeDone: Int { 20 - bossHP }
+
     /// Where the halay leader's handkerchief is.
     var mendil: CGPoint {
         let a = time * 3.2
@@ -2045,8 +2134,43 @@ final class VaultGame {
     func jump() {
         guard phase == .playing, jumps < 2 else { return }
         vy = jumps == 0 ? -560 : -480
-        if inArena { pvx = 190 }          // in the arena a jump also hops forward
+        if inArena && level == 10 { pvx = 190 }
         jumps += 1
+        sfx(1104)
+    }
+
+    private func nextSlimeRequest() {
+        var rng = SystemRandomNumberGenerator()
+        let pick = Self.ingredients.shuffled(using: &rng)
+        let request = pick[0].name
+        slimeRequest = request
+        slimeOptions = Array(pick.prefix(4)).map(\.name).shuffled(using: &rng)
+        slimeTimeLimit = max(1.5, 3.2 - Double(slimeDone) * 0.08) * (difficulty == .easy ? 1.3 : (difficulty == .hard ? 0.85 : 1))
+        slimeTimer = slimeTimeLimit
+        say(request + " ekle!")
+    }
+
+    func answerSlime(_ option: String) {
+        guard phase == .playing, inArena, level == 5, let request = slimeRequest else { return }
+        if option == request {
+            bossHP -= 1
+            bossHurt = 0.25
+            sfx(1057)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            slimeRequest = nil
+            if bossHP <= 0 { defeatBoss() } else { slimeTimer = 0.35 }
+        } else {
+            slimeMiss("Yanlış malzeme! 🫠")
+        }
+    }
+
+    private func slimeMiss(_ text: String) {
+        message = text
+        balls.append(bossX - 50)
+        slimeRequest = nil
+        slimeTimer = 0.9
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        say("Iyy, olmadı!")
     }
 
     /// Runs the boss; returns false if the player died.
@@ -2054,63 +2178,62 @@ final class VaultGame {
         bossHurt = max(0, bossHurt - dt)
         let player = CGRect(x: px - 11, y: py - 50, width: 22, height: 50)
         if level == 5 {
-            // Slime: hops toward the player, rests flat, hops home and spits rolling balls.
-            bossTimer -= dt
-            let airborne = bossY < groundY || bossVY < 0
-            if airborne {
-                bossX += bossVX * dt; bossVY += 1500 * dt; bossY += bossVY * dt
-                if bossY >= groundY { bossY = groundY; bossVY = 0; bossVX = 0; bossFlat = 0.8 }
-            } else if bossFlat > 0 {
-                bossFlat -= dt
-            } else if bossTimer <= 0 {
-                let target = bossToPlayer ? px + 70 : bossHome
-                let flight = 2 * 520.0 / 1500
-                bossVY = -520; bossVX = (target - bossX) / flight; bossY -= 1
-                if !bossToPlayer { balls.append(bossX - 40) }
-                bossToPlayer.toggle()
-                bossTimer = max(0.6, 1.5 - Double(3 - bossHP) * 0.3)
+            px = min(px, bossX - 130)
+            if slimeRequest == nil {
+                slimeTimer -= dt
+                if slimeTimer <= 0 { nextSlimeRequest() }
+            } else {
+                slimeTimer -= dt
+                if slimeTimer <= 0 { slimeMiss("Geç kaldın! ⏰") }
             }
-            for i in balls.indices { balls[i] -= (230 + Double(3 - bossHP) * 40) * dt }
-            balls.removeAll { $0 < arenaX - 200 }
-            for b in balls where player.intersects(CGRect(x: b - 12, y: groundY - 24, width: 24, height: 24)) {
+            for i in balls.indices { balls[i] -= (240 + Double(slimeDone) * 6) * dt }
+            balls.removeAll { $0 < arenaX - 250 }
+            for (i, b) in balls.enumerated() where player.intersects(CGRect(x: b - 12, y: groundY - 24, width: 24, height: 24)) {
+                if absorb() { balls.remove(at: i); break }
                 die("Slime topuna yapıştın 🟢"); return false
             }
-            let body = CGRect(x: bossX - 40, y: bossY - 56, width: 80, height: 56)
-            if player.intersects(body) && bossHurt == 0 {
-                if vy > 0 && oldBottom <= body.minY + 14 { hitBoss(); vy = -560 }
-                else { die("Slime ustası üstüne çöktü 🟢"); return false }
-            }
         } else {
-            // Halay line: sways toward the player and back; the leader's handkerchief is dangerous.
             let sway = 0.5 + 0.5 * sin(time * (0.9 + Double(3 - bossHP) * 0.2))
             bossX = arenaX + 70 + sway * 260
             bossY = groundY
-            if player.intersects(CGRect(x: mendil.x - 14, y: mendil.y - 14, width: 28, height: 28)) {
-                die("Mendil çarptı 🧣"); return false
+            if invulnerable == 0 && player.intersects(CGRect(x: mendil.x - 14, y: mendil.y - 14, width: 28, height: 28)) {
+                if !absorb() { die("Mendil çarptı 🧣"); return false }
             }
             for k in 0..<bossHP {
                 let dancer = CGRect(x: bossX - 16 + Double(k) * 38, y: groundY - 58, width: 32, height: 58)
-                guard player.intersects(dancer), bossHurt == 0 else { continue }
-                if k == 0 && vy > 0 && oldBottom <= dancer.minY + 14 { hitBoss(); vy = -560; break }
+                guard player.intersects(dancer), bossHurt == 0, invulnerable == 0 else { continue }
+                if k == 0 && vy > 0 && oldBottom <= dancer.minY + 14 { hitHalay(); vy = -560; break }
+                if absorb() { break }
                 die("Halaya kapıldın 💃"); return false
             }
         }
         return true
     }
 
-    private func hitBoss() {
+    private func hitHalay() {
         bossHP -= 1
         bossHurt = 1.0
         UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
-        if level == 5 { bossToPlayer = false; bossTimer = 0.2; bossFlat = 0 }
-        if bossHP <= 0 {
-            bossDefeated = true
-            balls = []
-            message = level == 5 ? "🟢 Slime eridi! Kasaya koş!" : "💃 Halay dağıldı! Kasaya koş!"
-            say(level == 5 ? "Slime bitti!" : "Halay bitti!")
-        } else {
-            say(level == 5 ? "Iyy, yapış yapış!" : "Hoppa!")
-        }
+        if bossHP <= 0 { defeatBoss() } else { say("Hoppa!") }
+    }
+
+    private func defeatBoss() {
+        bossDefeated = true
+        balls = []
+        slimeRequest = nil
+        message = level == 5 ? "🟢 Slime patladı! Kasaya koş!" : "💃 Halay dağıldı! Kasaya koş!"
+        sfx(1025)
+        say(level == 5 ? "Slime patladı!" : "Halay bitti!")
+    }
+
+    /// Uses up the shield instead of dying. Returns true if the hit was absorbed.
+    private func absorb() -> Bool {
+        guard shield else { return false }
+        shield = false
+        invulnerable = 1.2
+        message = "🛡️ Kalkan seni korudu!"
+        UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+        return true
     }
 
     func step(_ date: Date) {
@@ -2119,14 +2242,17 @@ final class VaultGame {
         last = date
         guard dt > 0 else { return }
         time += dt
+        invulnerable = max(0, invulnerable - dt)
         let H = Double(size.height)
 
-        // Player
         let oldBottom = py
         if inArena {
-            if !announcedBoss { announcedBoss = true; message = "⚠️ " + bossName + "!"; say(bossName + " geliyor!") }
+            if !announcedBoss {
+                announcedBoss = true; message = "⚠️ " + bossName + "!"; say(bossName + " geliyor!")
+                if level == 5 { slimeTimer = 1.2 }
+            }
             px += pvx * dt
-            if vy == 0 && py >= groundY - 0.5 { pvx = 0; px = max(arenaX, px - 140 * dt) }   // walk back to the start of the arena
+            if vy == 0 && py >= groundY - 0.5 { pvx = 0; px = max(arenaX, px - 140 * dt) }
             px = min(px, arenaX + 560)
         } else {
             px += speed * dt
@@ -2134,18 +2260,46 @@ final class VaultGame {
         vy += 1500 * dt
         py += vy * dt
         runPhase += dt * 12
-        var grounded = false
         for s in segments where px + 10 > s.x0 && px - 10 < s.x1 {
             if vy >= 0 && oldBottom <= s.y + 1 && py >= s.y {
-                py = s.y; vy = 0; jumps = 0; grounded = true
+                py = s.y; vy = 0; jumps = 0
             } else if py > s.y + 4 && oldBottom > s.y + 4 && abs(px - s.x0) < 14 {
                 die("Duvara çarptın!"); return
             }
         }
-        _ = grounded
         if py > H + 60 { die("Çukura düştün!"); return }
 
+        if !checkpointReached && px >= checkpointX && checkpointX > 0 {
+            checkpointReached = true
+            message = "🚩 Kontrol noktası! Ölürsen buradan devam edersin."
+            sfx(1057)
+        }
+
         let player = CGRect(x: px - 11, y: py - 50, width: 22, height: 50)
+
+        // Gems
+        for i in gems.indices where !gems[i].taken {
+            let g = gems[i]
+            guard player.intersects(CGRect(x: g.x - 11, y: g.y - 11, width: 22, height: 22)) else { continue }
+            let good = gemRule.only ? g.color == gemRule.color : g.color != gemRule.color
+            if good {
+                gems[i].taken = true; gemsThisLevel += 1; totalGems += 1; sfx(1057)
+            } else if invulnerable == 0 {
+                gems[i].taken = true
+                if !absorb() { die("Yanlış elmas! \(g.color.name.capitalized) elmas tuzaktı 💎"); return }
+            }
+        }
+
+        // Shield pickups: answer a question to earn it
+        for i in shields.indices where !shields[i].taken {
+            let s = shields[i]
+            guard player.intersects(CGRect(x: s.x - 16, y: s.y - 16, width: 32, height: 32)) else { continue }
+            shields[i].taken = true
+            quiz = TriviaBank.round(annual: []).first
+            quizPicked = nil
+            phase = .quiz
+            return
+        }
 
         for i in hazards.indices where !hazards[i].dead {
             var hz = hazards[i]
@@ -2177,25 +2331,25 @@ final class VaultGame {
             } else {
                 rect = CGRect(x: hz.x, y: hz.y, width: hz.w, height: hz.h).insetBy(dx: 3, dy: 3)
             }
-            if player.intersects(rect) {
-                if hz.kind == .roach && vy > 0 && oldBottom <= hz.y + 8 {
-                    hazards[i].dead = true
-                    vy = -420
-                    say("Lü lü lü, doktor yok mu?")
-                    message = "🪳 “Lü lü lü, doktor yok muu?”"
-                    Task { @MainActor in try? await Task.sleep(for: .seconds(2)); if self.message?.hasPrefix("🪳") == true { self.message = nil } }
-                    continue
-                }
-                switch hz.kind {
-                case .roach: die("Hamam böceği seni yakaladı 🪳")
-                case .pendulum: die("Balta denk geldi 🪓")
-                case .croc: die("Bombacı timsah! 🐊💣")
-                case .shark: die("Spor ayakkabılı köpekbalığı 🦈👟")
-                case .pot: die("Kafana saksı düştü 🪴")
-                case .box: die("Kutuya takıldın 📦")
-                }
-                return
+            guard player.intersects(rect), invulnerable == 0 else { continue }
+            if hz.kind == .roach && vy > 0 && oldBottom <= hz.y + 8 {
+                hazards[i].dead = true
+                vy = -420
+                say("Lü lü lü, doktor yok mu?")
+                message = "🪳 “Lü lü lü, doktor yok muu?”"
+                Task { @MainActor in try? await Task.sleep(for: .seconds(2)); if self.message?.hasPrefix("🪳") == true { self.message = nil } }
+                continue
             }
+            if absorb() { if hz.kind == .roach || hz.kind == .pot || hz.kind == .croc { hazards[i].dead = true }; continue }
+            switch hz.kind {
+            case .roach: die("Hamam böceği seni yakaladı 🪳")
+            case .pendulum: die("Balta denk geldi 🪓")
+            case .croc: die("Bombacı timsah! 🐊💣")
+            case .shark: die("Spor ayakkabılı köpekbalığı 🦈👟")
+            case .pot: die("Kafana saksı düştü 🪴")
+            case .box: die("Tehlikeli kutuya çarptın ⚠️")
+            }
+            return
         }
 
         if isBossLevel && !bossDefeated && px >= arenaX {
@@ -2211,6 +2365,19 @@ final class VaultGame {
         }
     }
 
+    func answerQuiz(_ option: String) {
+        guard phase == .quiz, let q = quiz, quizPicked == nil else { return }
+        quizPicked = option
+        if option == q.answer { shield = true; sfx(1025) } else { sfx(1073) }
+    }
+
+    func closeQuiz() {
+        message = shield ? "🛡️ Kalkan aktif! Bir çarpmaya dayanır." : "Kalkan kaçtı 😕"
+        quiz = nil
+        last = nil
+        phase = .playing
+    }
+
     func pendulumPoint(_ hz: Hazard) -> CGPoint {
         let angle = sin(time * (1.6 + Double(level) * 0.08) + hz.phase) * 1.05
         let len = 190.0
@@ -2221,6 +2388,7 @@ final class VaultGame {
         lives -= 1
         mistakesThisLevel += 1
         message = why
+        sfx(1073)
         UINotificationFeedbackGenerator().notificationOccurred(.error)
         phase = lives <= 0 ? .gameOver : .dead
         if phase == .gameOver { GameScores.record("vault", level - 1) }
@@ -2232,14 +2400,16 @@ final class VaultGame {
         guard phase == .door else { return }
         entered.append(word)
         if entered.count == keywords.count {
-            if entered == keywords {
+            if entered == expected {
                 if mistakesThisLevel == 0 { lives += 1 }
                 GameScores.record("vault", level)
+                sfx(1025)
                 say("Kasa açıldı!")
                 phase = level == 10 ? .won : .levelDone
             } else {
                 lives -= 1
                 mistakesThisLevel += 1
+                sfx(1073)
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
                 if lives <= 0 { message = "Yanlış şifre!"; phase = .gameOver; GameScores.record("vault", level - 1) }
                 else { message = "Yanlış sıra! 1 can gitti."; entered = [] }
@@ -2251,11 +2421,15 @@ final class VaultGame {
 
     func nextLevel() { level += 1; prepareLevel(newWords: true) }
 
+    private func sfx(_ id: SystemSoundID) { if sound { AudioServicesPlaySystemSound(id) } }
+
     private func say(_ text: String) {
+        guard sound else { return }
         let u = AVSpeechUtterance(string: text)
         u.voice = AVSpeechSynthesisVoice(language: "tr-TR")
-        u.rate = 0.48
+        u.rate = 0.5
         u.pitchMultiplier = 1.5
+        synth.stopSpeaking(at: .immediate)
         synth.speak(u)
     }
 }
@@ -2264,6 +2438,9 @@ struct VaultRunGame: View {
     @State private var game = VaultGame()
     @AppStorage("vaultHelpSeen") private var helpSeen = false
     @State private var showHelp = false
+    @State private var wordsLeft: Double = 0
+    @State private var wordsHidden = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         GeometryReader { geo in
@@ -2276,12 +2453,18 @@ struct VaultRunGame: View {
                 .contentShape(Rectangle())
                 .onTapGesture { game.jump() }
 
-                VStack {
+                VStack(spacing: 8) {
                     hud
+                    if game.phase == .playing && !game.inArena {
+                        Text(game.ruleText).font(.caption.bold()).padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(game.gemRule.color.color.opacity(0.85), in: Capsule())
+                            .foregroundStyle(game.gemRule.color == .yellow ? .black : .white)
+                    }
                     if let message = game.message, game.phase == .playing {
                         Text(message).font(.headline).padding(10).background(.ultraThinMaterial, in: Capsule())
                     }
                     Spacer()
+                    if game.phase == .playing && game.inArena && game.level == 5 { slimePanel }
                 }.padding()
 
                 overlay
@@ -2291,23 +2474,59 @@ struct VaultRunGame: View {
                 game.size = geo.size
                 game.newGame()
             }
+            .onChange(of: scenePhase) { _, value in if value != .active { game.pause() } }
         }
         .navigationTitle("Kasa Koşusu").navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
     }
 
     private var hud: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
+            Button { game.pause() } label: { Image(systemName: "pause.circle.fill").font(.title2) }
+                .foregroundStyle(.primary).disabled(game.phase != .playing).accessibilityLabel("Duraklat")
             Text("Bölüm \(game.level)").font(.headline)
-            Text(game.theme.decor + " " + game.theme.name).font(.subheadline)
+            Text(game.theme.decor).font(.subheadline)
             Spacer()
-            Text(String(repeating: "❤️", count: max(0, min(game.lives, 8))) + (game.lives > 8 ? " +\(game.lives - 8)" : ""))
+            if game.shield { Text("🛡️") }
+            Label("\(game.gemsThisLevel)", systemImage: "diamond.fill").font(.subheadline.bold()).foregroundStyle(game.gemRule.color.color)
+            Text(String(repeating: "❤️", count: max(0, min(game.lives, 6))) + (game.lives > 6 ? "+\(game.lives - 6)" : ""))
         }
         .padding(10).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
         .overlay(alignment: .bottom) {
             GeometryReader { g in
-                Capsule().fill(accent).frame(width: g.size.width * game.progress, height: 3)
+                ZStack(alignment: .leading) {
+                    Capsule().fill(accent).frame(width: g.size.width * game.progress, height: 3)
+                    if game.checkpointX > 0 {
+                        Text("🚩").font(.system(size: 10)).offset(x: g.size.width * min(1, game.checkpointX / max(1, game.doorX)) - 5, y: -6)
+                    }
+                }
             }.frame(height: 3).padding(.horizontal, 10)
+        }
+    }
+
+    /// TikTok-live style: the slime master shouts an ingredient, tap it in time.
+    private var slimePanel: some View {
+        VStack(spacing: 10) {
+            if let request = game.slimeRequest {
+                Text("“\(request) ekle!”").font(.title2.weight(.black))
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .background(Color.green.opacity(0.85), in: Capsule()).foregroundStyle(.white)
+                ProgressView(value: max(0, game.slimeTimer), total: game.slimeTimeLimit).tint(.green)
+            } else {
+                Text("Slime ustası düşünüyor…").font(.headline).padding(8).background(.ultraThinMaterial, in: Capsule())
+            }
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                ForEach(game.slimeOptions, id: \.self) { option in
+                    let emoji = VaultGame.ingredients.first { $0.name == option }?.emoji ?? ""
+                    Button { game.answerSlime(option) } label: {
+                        Text(emoji + " " + option).font(.headline).foregroundStyle(.primary)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    }.disabled(game.slimeRequest == nil)
+                }
+            }
+            Text("\(game.slimeDone)/20 malzeme · Slime toplarının üstünden zıplamak için ekranın üst kısmına dokun")
+                .font(.caption2.bold()).padding(6).background(.ultraThinMaterial, in: Capsule())
         }
     }
 
@@ -2316,24 +2535,42 @@ struct VaultRunGame: View {
         case .intro:
             card {
                 Text("Bölüm \(game.level) · \(game.theme.name)").font(.title2.bold())
-                Text("Bu kelimeleri sırasıyla ezberle. Sondaki kasa kapısı bunları soracak.")
-                    .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                if game.level == 1 {
+                    Picker("Zorluk", selection: Binding(get: { game.difficulty }, set: { game.difficulty = $0; game.newGame() })) {
+                        ForEach(VaultGame.Difficulty.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }.pickerStyle(.segmented)
+                }
+                Text(game.reverseOrder ? "Bu kelimeleri ezberle. Kasa bu sefer TERS SIRAYLA soracak!" : "Bu kelimeleri sırasıyla ezberle. Sondaki kasa kapısı bunları soracak.")
+                    .font(.subheadline).foregroundStyle(game.reverseOrder ? .red : .secondary).multilineTextAlignment(.center)
                 VStack(spacing: 8) {
                     ForEach(Array(game.keywords.enumerated()), id: \.offset) { i, word in
-                        Text("\(i + 1). \(word)").font(.title3.bold())
+                        Text(wordsHidden ? "\(i + 1). • • •" : "\(i + 1). \(word)").font(.title3.bold())
                             .frame(maxWidth: .infinity).padding(.vertical, 8)
                             .background(accent.opacity(0.25), in: RoundedRectangle(cornerRadius: 10))
                     }
                 }
+                if game.wordsTime != nil {
+                    Text(wordsHidden ? "Süre doldu, kelimeler gizlendi 🙈" : "Kelimeler \(Int(wordsLeft.rounded(.up))) sn sonra gizlenecek")
+                        .font(.caption.bold()).foregroundStyle(.secondary)
+                }
+                HStack(spacing: 8) {
+                    Image(systemName: "diamond.fill").foregroundStyle(game.gemRule.color.color)
+                    Text(game.ruleText).font(.subheadline.bold())
+                }
+                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                .background(game.gemRule.color.color.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
                 DisclosureGroup(isExpanded: $showHelp) {
                     VStack(alignment: .leading, spacing: 6) {
                         helpRow("👆", "Ekrana dokun: zıpla")
                         helpRow("👆👆", "Havadayken bir daha dokun: çift zıpla (daha yükseğe)")
                         helpRow("🪳", "Hamam böceğinin üstüne zıpla, ezilir. Yandan çarparsan ölürsün")
                         helpRow("⚠️", "Kırmızı çizgili kutular, 🪓 balta, 🐊 timsah, 🦈 köpekbalığı, 🪴 saksı öldürür")
-                        helpRow("🕳️", "Çukurlara düşme, yüksek basamaklara zıplayarak çık")
-                        helpRow("🔐", "Sondaki kasaya kelimeleri aynı sırayla gir")
+                        helpRow("💎", "Bölümün elmas kuralına uy: yanlış renk öldürür")
+                        helpRow("🛡️", "Kalkanı al, soruyu bil: bir çarpmaya dayanırsın")
+                        helpRow("🚩", "Kontrol noktasını geçtiysen ölünce oradan devam edersin")
+                        helpRow("🔐", "Sondaki kasaya kelimeleri istenen sırayla gir")
                         helpRow("❤️", "Hatasız biten bölüm +1 can kazandırır")
+                        helpRow("⏸️", "Sol üstten oyunu duraklatabilirsin")
                     }.padding(.top, 6)
                 } label: {
                     Text("Nasıl oynanır?").font(.subheadline.bold())
@@ -2343,24 +2580,68 @@ struct VaultRunGame: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("⚠️ Bölüm sonu canavarı: \(game.bossName)").font(.subheadline.bold())
                         Text(game.bossTip).font(.caption)
-                        Text("Arenada her zıplayış seni biraz ileri taşır.").font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                 }
-                bigButton("Ezberledim, başla") { helpSeen = true; showHelp = false; game.start() }
+                skinPicker
+                bigButton(wordsHidden || game.wordsTime == nil ? "Ezberledim, başla" : "Ezberledim, başla") {
+                    helpSeen = true; showHelp = false; wordsHidden = false; game.start()
+                }
+            }
+            .task(id: "\(game.level)-\(game.keywords.joined())-\(game.difficulty.rawValue)") {
+                wordsHidden = false
+                guard let limit = game.wordsTime else { return }
+                wordsLeft = limit
+                while wordsLeft > 0 && !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(200))
+                    wordsLeft -= 0.2
+                }
+                if !Task.isCancelled { wordsHidden = true }
+            }
+        case .paused:
+            card {
+                Text("⏸️ Duraklatıldı").font(.title2.bold())
+                Toggle("Ses", isOn: Binding(get: { game.sound }, set: { game.sound = $0 })).tint(accent)
+                bigButton("Devam et") { game.resume() }
+                Button("Bölümü baştan başlat") { game.prepareLevel(newWords: false) }.font(.subheadline.bold())
+            }
+        case .quiz:
+            if let q = game.quiz {
+                card {
+                    Text("🛡️ Kalkan sorusu").font(.title3.bold())
+                    Text("Bilirsen bir çarpmaya dayanan kalkan senin.").font(.caption).foregroundStyle(.secondary)
+                    Text(q.text).font(.headline).multilineTextAlignment(.center)
+                    ForEach(q.options, id: \.self) { option in
+                        Button { game.answerQuiz(option) } label: {
+                            HStack {
+                                Text(option).font(.subheadline.bold())
+                                Spacer()
+                                if game.quizPicked != nil && option == q.answer { Image(systemName: "checkmark.circle.fill") }
+                                else if game.quizPicked == option { Image(systemName: "xmark.circle.fill") }
+                            }
+                            .foregroundStyle(.primary).padding(12).frame(maxWidth: .infinity)
+                            .background(quizColor(option, q), in: RoundedRectangle(cornerRadius: 12))
+                        }.buttonStyle(.plain).disabled(game.quizPicked != nil)
+                    }
+                    if game.quizPicked != nil {
+                        bigButton(game.shield ? "Kalkanı tak, devam" : "Devam") { game.closeQuiz() }
+                    }
+                }
             }
         case .dead:
             card {
                 Text("💥").font(.system(size: 54))
                 Text(game.message ?? "").font(.title3.bold()).multilineTextAlignment(.center)
                 Text("Kalan can: \(game.lives)").foregroundStyle(.secondary)
-                bigButton("Bölümü tekrar dene") { game.retry() }
+                if game.checkpointReached { Text("🚩 Kontrol noktasından devam edeceksin.").font(.caption).foregroundStyle(.secondary) }
+                bigButton("Tekrar dene") { game.retry() }
             }
         case .door:
             card {
                 Text("🔐 Kasa kapısı").font(.title2.bold())
-                Text("Kelimeleri doğru sırayla seç.").font(.subheadline).foregroundStyle(.secondary)
+                Text(game.reverseOrder ? "Kelimeleri TERS sırayla seç!" : "Kelimeleri doğru sırayla seç.")
+                    .font(.subheadline.bold()).foregroundStyle(game.reverseOrder ? .red : .secondary)
                 HStack(spacing: 6) {
                     ForEach(0..<game.keywords.count, id: \.self) { i in
                         Text(i < game.entered.count ? game.entered[i] : "•")
@@ -2386,15 +2667,19 @@ struct VaultRunGame: View {
             card {
                 Text("🎉 Kasa açıldı!").font(.title2.bold())
                 Text(game.mistakesThisLevel == 0 ? "Hatasız geçtin, +1 can kazandın!" : "Bölüm tamam.").foregroundStyle(.secondary)
-                Text("Can: \(game.lives)").font(.headline)
+                HStack(spacing: 18) {
+                    Label("\(game.gemsThisLevel)", systemImage: "diamond.fill").foregroundStyle(game.gemRule.color.color)
+                    Text("❤️ \(game.lives)")
+                }.font(.headline)
+                Text("Toplam elmas: \(game.totalGems)").font(.caption).foregroundStyle(.secondary)
                 bigButton("Bölüm \(game.level + 1)") { game.nextLevel() }
             }
         case .gameOver:
             card {
                 Text("☠️ Oyun bitti").font(.title2.bold())
                 Text(game.message ?? "").multilineTextAlignment(.center)
-                if game.phase == .gameOver, !game.keywords.isEmpty {
-                    Text("Doğru sıra: " + game.keywords.joined(separator: " → ")).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                if !game.keywords.isEmpty {
+                    Text("Doğru sıra: " + game.expected.joined(separator: " → ")).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 Text("Rekor: \(GameScores.best("vault")). bölüm").font(.subheadline.bold())
                 bigButton("Baştan başla") { game.newGame() }
@@ -2403,12 +2688,39 @@ struct VaultRunGame: View {
             card {
                 Text("🏆").font(.system(size: 60))
                 Text("10 bölümün hepsini bitirdin!").font(.title2.bold()).multilineTextAlignment(.center)
-                Text("Hafızan kasa gibi.").foregroundStyle(.secondary)
+                Text("Hafızan kasa gibi. Toplam elmas: \(game.totalGems)").foregroundStyle(.secondary)
                 bigButton("Yeniden oyna") { game.newGame() }
             }
         case .playing:
             EmptyView()
         }
+    }
+
+    private var skinPicker: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Görünüm · 💎 \(game.totalGems)").font(.caption.bold()).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                ForEach(Array(VaultGame.skins.enumerated()), id: \.offset) { i, s in
+                    let open = game.totalGems >= s.cost
+                    Button { if open { game.skin = i } } label: {
+                        VStack(spacing: 2) {
+                            Text(s.emoji.isEmpty ? "🙂" : s.emoji).font(.title3)
+                            Text(open ? s.name : "\(s.cost)💎").font(.system(size: 9, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(game.skin == i ? accent.opacity(0.5) : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+                        .opacity(open ? 1 : 0.45)
+                    }.buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func quizColor(_ option: String, _ q: TriviaQuestion) -> Color {
+        guard let picked = game.quizPicked else { return Color(.secondarySystemBackground) }
+        if option == q.answer { return Color.green.opacity(0.25) }
+        if option == picked { return Color.red.opacity(0.25) }
+        return Color(.secondarySystemBackground)
     }
 
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -2538,12 +2850,48 @@ struct VaultRunGame: View {
                 context.draw(Text("🪴").font(.system(size: 30)), at: CGPoint(x: hx + 15, y: hz.y + 15))
             }
         }
+        // Checkpoint flag
+        if game.checkpointX > 0 {
+            let fx = game.checkpointX - cam
+            if fx > -40 && fx < Double(size.width) + 40 {
+                var pole = Path(); pole.move(to: CGPoint(x: fx, y: game.checkpointY)); pole.addLine(to: CGPoint(x: fx, y: game.checkpointY - 70))
+                context.stroke(pole, with: .color(.gray), lineWidth: 3)
+                var flag = Path()
+                flag.move(to: CGPoint(x: fx, y: game.checkpointY - 70)); flag.addLine(to: CGPoint(x: fx + 30, y: game.checkpointY - 60))
+                flag.addLine(to: CGPoint(x: fx, y: game.checkpointY - 50)); flag.closeSubpath()
+                context.fill(flag, with: .color(game.checkpointReached ? .green : .red))
+            }
+        }
+        // Gems
+        for g in game.gems where !g.taken {
+            let gx = g.x - cam
+            guard gx > -30, gx < Double(size.width) + 30 else { continue }
+            let bob = sin(game.time * 4 + g.x) * 3
+            var d = Path()
+            d.move(to: CGPoint(x: gx, y: g.y - 11 + bob)); d.addLine(to: CGPoint(x: gx + 9, y: g.y - 3 + bob))
+            d.addLine(to: CGPoint(x: gx, y: g.y + 11 + bob)); d.addLine(to: CGPoint(x: gx - 9, y: g.y - 3 + bob)); d.closeSubpath()
+            context.fill(d, with: .color(g.color.color))
+            context.stroke(d, with: .color(.white.opacity(0.8)), lineWidth: 1.5)
+            var shine = Path(); shine.move(to: CGPoint(x: gx - 4, y: g.y - 3 + bob)); shine.addLine(to: CGPoint(x: gx, y: g.y - 8 + bob))
+            context.stroke(shine, with: .color(.white.opacity(0.9)), lineWidth: 2)
+        }
+        // Shield pickups
+        for s in game.shields where !s.taken {
+            let sx2 = s.x - cam
+            guard sx2 > -30, sx2 < Double(size.width) + 30 else { continue }
+            let glow = 0.4 + 0.3 * sin(game.time * 5)
+            context.fill(Path(ellipseIn: CGRect(x: sx2 - 20, y: s.y - 20, width: 40, height: 40)), with: .color(Color.cyan.opacity(glow)))
+            context.draw(Text("🛡️").font(.system(size: 26)), at: CGPoint(x: sx2, y: s.y))
+            context.draw(Text("?").font(.system(size: 12, weight: .black)), at: CGPoint(x: sx2 + 14, y: s.y - 14))
+        }
         // Boss
         if game.isBossLevel && !game.bossDefeated {
             context.opacity = game.bossHurt > 0 && Int(game.bossHurt * 10) % 2 == 0 ? 0.35 : 1
             if game.level == 5 {
-                let squash = game.bossFlat > 0 ? 0.75 : (game.bossVY < 0 ? 1.15 : 1)
-                let w = 86 / squash, h = 60 * squash
+                // Wobbling slime that grows a little with every ingredient.
+                let grow = 1 + Double(game.slimeDone) * 0.025
+                let squash = 1 + sin(game.time * 5) * 0.06 + (game.bossHurt > 0 ? 0.12 : 0)
+                let w = 96 * grow / squash, h = 66 * grow * squash
                 let r = CGRect(x: game.bossX - cam - w / 2, y: game.bossY - h, width: w, height: h)
                 context.fill(Path(roundedRect: r, cornerRadius: h * 0.45), with: .color(Color(red: 0.35, green: 0.85, blue: 0.35)))
                 context.fill(Path(ellipseIn: CGRect(x: r.minX + w * 0.25, y: r.minY + h * 0.25, width: 12, height: 14)), with: .color(.white))
@@ -2565,11 +2913,12 @@ struct VaultRunGame: View {
                 context.draw(Text("🧣").font(.system(size: 28)), at: CGPoint(x: game.mendil.x - cam, y: game.mendil.y))
             }
             context.opacity = 1
-            // Boss health
-            for i in 0..<3 {
-                context.draw(Text(i < game.bossHP ? "🟥" : "⬜️").font(.system(size: 14)),
-                             at: CGPoint(x: game.bossX - cam - 20 + Double(i) * 20, y: game.bossY - 120))
-            }
+            // Boss health bar
+            let barW = 110.0
+            let bar = CGRect(x: game.bossX - cam - barW / 2, y: game.bossY - 150, width: barW, height: 9)
+            context.fill(Path(roundedRect: bar, cornerRadius: 4), with: .color(.black.opacity(0.3)))
+            context.fill(Path(roundedRect: CGRect(x: bar.minX, y: bar.minY, width: barW * Double(game.bossHP) / Double(game.bossMaxHP), height: 9), cornerRadius: 4),
+                         with: .color(.red))
         }
 
         // Stick figure
@@ -2599,6 +2948,23 @@ struct VaultRunGame: View {
         let phone = CGRect(x: hand.x - 1, y: hand.y - 11, width: 8, height: 13)
         context.fill(Path(roundedRect: phone, cornerRadius: 2), with: .color(.black))
         context.fill(Path(roundedRect: phone.insetBy(dx: 1.5, dy: 1.5), cornerRadius: 1), with: .color(accent))
+        // Chosen look: hat, sunglasses, mask or crown
+        let look2 = VaultGame.skins[min(max(0, game.skin), VaultGame.skins.count - 1)]
+        switch game.skin {
+        case 1: context.draw(Text(look2.emoji).font(.system(size: 18)), at: CGPoint(x: sx, y: feet - 54))
+        case 2: context.draw(Text(look2.emoji).font(.system(size: 13)), at: CGPoint(x: sx + 1, y: feet - 43))
+        case 3: context.draw(Text(look2.emoji).font(.system(size: 18)), at: CGPoint(x: sx, y: feet - 42))
+        case 4: context.draw(Text(look2.emoji).font(.system(size: 15)), at: CGPoint(x: sx, y: feet - 56))
+        default: break
+        }
+        // Shield bubble and blink while protected
+        if game.shield {
+            context.stroke(Path(ellipseIn: CGRect(x: sx - 22, y: feet - 60, width: 44, height: 64)),
+                           with: .color(Color.cyan.opacity(0.5 + 0.3 * sin(game.time * 6))), lineWidth: 3)
+        }
+        if game.invulnerable > 0 && Int(game.invulnerable * 10) % 2 == 0 {
+            context.fill(Path(ellipseIn: CGRect(x: sx - 18, y: feet - 56, width: 36, height: 58)), with: .color(.white.opacity(0.35)))
+        }
     }
 }
 
