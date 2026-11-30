@@ -1833,18 +1833,19 @@ struct SeededRandom: RandomNumberGenerator {
 }
 
 enum VaultTheme {
-    struct Look { let name: String; let top: Color; let bottom: Color; let ground: Color; let decor: String }
+    /// Indoor heist locations: wall colours, floor, a wall stripe and props shown on shelves/walls.
+    struct Look { let name: String; let top: Color; let bottom: Color; let ground: Color; let decor: String; let stripe: Color; let props: [String] }
     static let looks: [Look] = [
-        Look(name: "Park", top: Color(red: 0.55, green: 0.80, blue: 0.98), bottom: Color(red: 0.85, green: 0.95, blue: 1.0), ground: Color(red: 0.36, green: 0.62, blue: 0.29), decor: "🌳"),
-        Look(name: "Mutfak", top: Color(red: 0.98, green: 0.92, blue: 0.80), bottom: Color(red: 1.0, green: 0.97, blue: 0.90), ground: Color(red: 0.62, green: 0.45, blue: 0.30), decor: "🍳"),
-        Look(name: "Metro", top: Color(red: 0.25, green: 0.27, blue: 0.32), bottom: Color(red: 0.45, green: 0.47, blue: 0.52), ground: Color(red: 0.20, green: 0.20, blue: 0.22), decor: "🚇"),
-        Look(name: "Hastane", top: Color(red: 0.85, green: 0.95, blue: 0.95), bottom: Color(red: 0.96, green: 1.0, blue: 1.0), ground: Color(red: 0.55, green: 0.70, blue: 0.75), decor: "🏥"),
-        Look(name: "Çöl", top: Color(red: 1.0, green: 0.80, blue: 0.45), bottom: Color(red: 1.0, green: 0.92, blue: 0.70), ground: Color(red: 0.85, green: 0.65, blue: 0.35), decor: "🌵"),
-        Look(name: "Okyanus", top: Color(red: 0.10, green: 0.40, blue: 0.70), bottom: Color(red: 0.35, green: 0.70, blue: 0.90), ground: Color(red: 0.90, green: 0.82, blue: 0.60), decor: "🐠"),
-        Look(name: "Orman", top: Color(red: 0.20, green: 0.45, blue: 0.30), bottom: Color(red: 0.45, green: 0.70, blue: 0.45), ground: Color(red: 0.30, green: 0.22, blue: 0.15), decor: "🍄"),
-        Look(name: "Gece şehri", top: Color(red: 0.08, green: 0.08, blue: 0.25), bottom: Color(red: 0.30, green: 0.20, blue: 0.45), ground: Color(red: 0.15, green: 0.15, blue: 0.20), decor: "🏙️"),
-        Look(name: "Volkan", top: Color(red: 0.35, green: 0.05, blue: 0.05), bottom: Color(red: 0.95, green: 0.45, blue: 0.10), ground: Color(red: 0.20, green: 0.12, blue: 0.10), decor: "🌋"),
-        Look(name: "Uzay", top: Color(red: 0.02, green: 0.02, blue: 0.08), bottom: Color(red: 0.15, green: 0.10, blue: 0.30), ground: Color(red: 0.55, green: 0.55, blue: 0.60), decor: "🪐"),
+        Look(name: "Ofis", top: Color(red: 0.86, green: 0.88, blue: 0.90), bottom: Color(red: 0.95, green: 0.96, blue: 0.97), ground: Color(red: 0.40, green: 0.42, blue: 0.46), decor: "🏢", stripe: Color(red: 0.30, green: 0.55, blue: 0.85), props: ["🗄️", "🖨️", "☕️", "🪴", "📊"]),
+        Look(name: "Laboratuvar", top: Color(red: 0.80, green: 0.95, blue: 0.93), bottom: Color(red: 0.93, green: 1.0, blue: 0.98), ground: Color(red: 0.35, green: 0.50, blue: 0.52), decor: "🧪", stripe: Color(red: 0.20, green: 0.75, blue: 0.60), props: ["🧪", "🔬", "⚗️", "🧬", "🧫"]),
+        Look(name: "Hastane", top: Color(red: 0.88, green: 0.94, blue: 0.98), bottom: Color(red: 0.97, green: 0.99, blue: 1.0), ground: Color(red: 0.55, green: 0.65, blue: 0.72), decor: "🏥", stripe: Color(red: 0.25, green: 0.65, blue: 0.85), props: ["🩺", "💉", "🩻", "🧴", "🛏️"]),
+        Look(name: "Müze", top: Color(red: 0.55, green: 0.12, blue: 0.15), bottom: Color(red: 0.75, green: 0.30, blue: 0.28), ground: Color(red: 0.30, green: 0.20, blue: 0.15), decor: "🏛️", stripe: Color(red: 0.85, green: 0.70, blue: 0.30), props: ["🖼️", "🏺", "🗿", "👑", "🦖"]),
+        Look(name: "Banka girişi", top: Color(red: 0.92, green: 0.88, blue: 0.78), bottom: Color(red: 0.98, green: 0.95, blue: 0.88), ground: Color(red: 0.45, green: 0.40, blue: 0.35), decor: "🏦", stripe: Color(red: 0.75, green: 0.60, blue: 0.20), props: ["🏧", "💳", "🧾", "💼", "🪙"]),
+        Look(name: "Sunucu odası", top: Color(red: 0.06, green: 0.10, blue: 0.16), bottom: Color(red: 0.12, green: 0.20, blue: 0.30), ground: Color(red: 0.18, green: 0.22, blue: 0.28), decor: "🖥️", stripe: Color(red: 0.10, green: 0.90, blue: 0.60), props: ["🖥️", "💾", "📡", "🔌", "🤖"]),
+        Look(name: "Gizli laboratuvar", top: Color(red: 0.12, green: 0.08, blue: 0.20), bottom: Color(red: 0.30, green: 0.15, blue: 0.40), ground: Color(red: 0.20, green: 0.15, blue: 0.25), decor: "☣️", stripe: Color(red: 0.70, green: 0.95, blue: 0.20), props: ["☣️", "🧪", "👽", "🧠", "⚡️"]),
+        Look(name: "Kumarhane", top: Color(red: 0.10, green: 0.25, blue: 0.15), bottom: Color(red: 0.20, green: 0.45, blue: 0.25), ground: Color(red: 0.35, green: 0.10, blue: 0.10), decor: "🎰", stripe: Color(red: 0.95, green: 0.80, blue: 0.25), props: ["🎰", "🃏", "🎲", "🍸", "💵"]),
+        Look(name: "Banka koridoru", top: Color(red: 0.25, green: 0.27, blue: 0.32), bottom: Color(red: 0.40, green: 0.42, blue: 0.48), ground: Color(red: 0.15, green: 0.15, blue: 0.18), decor: "🚨", stripe: Color(red: 0.90, green: 0.20, blue: 0.20), props: ["🚨", "📹", "🔒", "🧯", "🚪"]),
+        Look(name: "Ana kasa", top: Color(red: 0.20, green: 0.18, blue: 0.10), bottom: Color(red: 0.45, green: 0.38, blue: 0.15), ground: Color(red: 0.25, green: 0.22, blue: 0.18), decor: "💎", stripe: Color(red: 1.0, green: 0.85, blue: 0.30), props: ["💰", "💎", "🪙", "💵", "🏆"]),
     ]
 }
 
@@ -2261,6 +2262,8 @@ final class VaultGame {
 
 struct VaultRunGame: View {
     @State private var game = VaultGame()
+    @AppStorage("vaultHelpSeen") private var helpSeen = false
+    @State private var showHelp = false
 
     var body: some View {
         GeometryReader { geo in
@@ -2284,6 +2287,7 @@ struct VaultRunGame: View {
                 overlay
             }
             .onAppear {
+                showHelp = !helpSeen
                 game.size = geo.size
                 game.newGame()
             }
@@ -2321,8 +2325,20 @@ struct VaultRunGame: View {
                             .background(accent.opacity(0.25), in: RoundedRectangle(cornerRadius: 10))
                     }
                 }
-                Text("Ekrana dokun: zıpla. İki kez dokun: çift zıpla. Hamam böceklerinin üstüne zıplayabilirsin.")
-                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                DisclosureGroup(isExpanded: $showHelp) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        helpRow("👆", "Ekrana dokun: zıpla")
+                        helpRow("👆👆", "Havadayken bir daha dokun: çift zıpla (daha yükseğe)")
+                        helpRow("🪳", "Hamam böceğinin üstüne zıpla, ezilir. Yandan çarparsan ölürsün")
+                        helpRow("⚠️", "Kırmızı çizgili kutular, 🪓 balta, 🐊 timsah, 🦈 köpekbalığı, 🪴 saksı öldürür")
+                        helpRow("🕳️", "Çukurlara düşme, yüksek basamaklara zıplayarak çık")
+                        helpRow("🔐", "Sondaki kasaya kelimeleri aynı sırayla gir")
+                        helpRow("❤️", "Hatasız biten bölüm +1 can kazandırır")
+                    }.padding(.top, 6)
+                } label: {
+                    Text("Nasıl oynanır?").font(.subheadline.bold())
+                }
+                .padding(10).background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
                 if game.isBossLevel {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("⚠️ Bölüm sonu canavarı: \(game.bossName)").font(.subheadline.bold())
@@ -2332,7 +2348,7 @@ struct VaultRunGame: View {
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                 }
-                bigButton("Ezberledim, başla") { game.start() }
+                bigButton("Ezberledim, başla") { helpSeen = true; showHelp = false; game.start() }
             }
         case .dead:
             card {
@@ -2398,10 +2414,21 @@ struct VaultRunGame: View {
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         ZStack {
             Color.black.opacity(0.35).ignoresSafeArea()
-            VStack(spacing: 14) { content() }
-                .padding(22).frame(maxWidth: 360)
-                .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 26))
-                .padding(20)
+            // Fits on screen when short; scrolls when the word list and help are long.
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: 14) { content() }.padding(22)
+                ScrollView { VStack(spacing: 14) { content() }.padding(22) }
+            }
+            .frame(maxWidth: 360)
+            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 26))
+            .padding(20)
+        }
+    }
+
+    private func helpRow(_ icon: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(icon).frame(width: 34, alignment: .leading)
+            Text(text).font(.caption)
         }
     }
 
@@ -2419,17 +2446,28 @@ struct VaultRunGame: View {
         // Sky
         context.fill(Path(CGRect(origin: .zero, size: size)),
                      with: .linearGradient(Gradient(colors: [look.top, look.bottom]), startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
-        // Parallax decor
-        let spacing = 260.0
-        let offset = (cam * 0.3).truncatingRemainder(dividingBy: spacing)
-        var x = -offset
-        var n = 0
-        while x < Double(size.width) + spacing {
-            let y = game.groundY - 70 - Double(n % 3) * 20
-            context.opacity = 0.35
-            context.draw(Text(look.decor).font(.system(size: 54)), at: CGPoint(x: x, y: y))
+        // Indoor walls: panels, a coloured stripe, ceiling lights and props on shelves (parallax).
+        let W = Double(size.width)
+        let panel = 140.0
+        var px0 = -(cam * 0.5).truncatingRemainder(dividingBy: panel)
+        while px0 < W + panel {
+            var seam = Path(); seam.move(to: CGPoint(x: px0, y: 0)); seam.addLine(to: CGPoint(x: px0, y: game.groundY))
+            context.stroke(seam, with: .color(.black.opacity(0.08)), lineWidth: 2)
+            context.fill(Path(roundedRect: CGRect(x: px0 + 40, y: 14, width: 60, height: 7), cornerRadius: 3), with: .color(.white.opacity(0.75)))
+            px0 += panel
+        }
+        context.fill(Path(CGRect(x: 0, y: game.groundY - 150, width: W, height: 8)), with: .color(look.stripe.opacity(0.7)))
+        let spacing = 210.0
+        let shift = cam * 0.6
+        var i = Int(floor(shift / spacing)) - 1
+        while Double(i) * spacing - shift < W + spacing {
+            let x = Double(i) * spacing - shift
+            let shelfY = game.groundY - 95 - Double(abs(i) % 2) * 45
+            context.fill(Path(CGRect(x: x - 34, y: shelfY + 18, width: 68, height: 5)), with: .color(.black.opacity(0.18)))
+            context.opacity = 0.75
+            context.draw(Text(look.props[abs(i) % look.props.count]).font(.system(size: 30)), at: CGPoint(x: x, y: shelfY))
             context.opacity = 1
-            x += spacing; n += 1
+            i += 1
         }
         // Ground
         for s in game.segments {
@@ -2437,7 +2475,16 @@ struct VaultRunGame: View {
             guard rx < Double(size.width), s.x1 - cam > 0 else { continue }
             let rect = CGRect(x: rx, y: s.y, width: s.x1 - s.x0, height: Double(size.height) - s.y + 40)
             context.fill(Path(rect), with: .color(look.ground))
-            context.fill(Path(CGRect(x: rx, y: s.y, width: s.x1 - s.x0, height: 5)), with: .color(.white.opacity(0.25)))
+            // Floor tiles
+            var tx = rx - (s.x0 - floor(s.x0 / 48) * 48)
+            while tx < rx + (s.x1 - s.x0) {
+                if tx > rx {
+                    var line = Path(); line.move(to: CGPoint(x: tx, y: s.y)); line.addLine(to: CGPoint(x: tx, y: s.y + 28))
+                    context.stroke(line, with: .color(.white.opacity(0.10)), lineWidth: 1.5)
+                }
+                tx += 48
+            }
+            context.fill(Path(CGRect(x: rx, y: s.y, width: s.x1 - s.x0, height: 5)), with: .color(look.stripe.opacity(0.8)))
         }
         // Door
         let dx = game.doorX - cam
@@ -2454,9 +2501,23 @@ struct VaultRunGame: View {
             guard hx > -260, hx < Double(size.width) + 260 else { continue }
             switch hz.kind {
             case .box:
+                // A clearly deadly crate: red with yellow warning stripes, a pulsing glow and a hazard sign.
                 let r = CGRect(x: hx, y: hz.y, width: hz.w, height: hz.h)
-                context.fill(Path(roundedRect: r, cornerRadius: 4), with: .color(Color(red: 0.72, green: 0.52, blue: 0.30)))
-                context.stroke(Path(roundedRect: r, cornerRadius: 4), with: .color(.black.opacity(0.4)), lineWidth: 2)
+                let pulse = 0.35 + 0.25 * sin(game.time * 6 + hz.x)
+                context.fill(Path(roundedRect: r.insetBy(dx: -4, dy: -4), cornerRadius: 7), with: .color(Color.red.opacity(pulse)))
+                context.fill(Path(roundedRect: r, cornerRadius: 4), with: .color(Color(red: 0.85, green: 0.12, blue: 0.10)))
+                var stripes = context
+                stripes.clip(to: Path(roundedRect: r, cornerRadius: 4))
+                var sx0 = r.minX - r.height
+                while sx0 < r.maxX {
+                    var band = Path()
+                    band.move(to: CGPoint(x: sx0, y: r.maxY)); band.addLine(to: CGPoint(x: sx0 + 8, y: r.maxY))
+                    band.addLine(to: CGPoint(x: sx0 + 8 + r.height, y: r.minY)); band.addLine(to: CGPoint(x: sx0 + r.height, y: r.minY))
+                    stripes.fill(band, with: .color(Color.yellow.opacity(0.85)))
+                    sx0 += 16
+                }
+                context.stroke(Path(roundedRect: r, cornerRadius: 4), with: .color(.black.opacity(0.6)), lineWidth: 2)
+                context.draw(Text(hz.h > 40 ? "☠️" : "⚠️").font(.system(size: 18)), at: CGPoint(x: r.midX, y: r.midY))
             case .roach:
                 var c = context
                 if hz.vx > 0 { c.translateBy(x: hx + hz.w / 2, y: 0); c.scaleBy(x: -1, y: 1); c.translateBy(x: -(hx + hz.w / 2), y: 0) }
@@ -2524,6 +2585,20 @@ struct VaultRunGame: View {
         body.move(to: CGPoint(x: sx, y: feet - 29)); body.addLine(to: CGPoint(x: sx + 10, y: feet - 22 - swing / 2))
         body.move(to: CGPoint(x: sx, y: feet - 29)); body.addLine(to: CGPoint(x: sx - 10, y: feet - 22 + swing / 2))
         context.stroke(body, with: .color(ink), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+        // Messy hair blowing back while running
+        var hair = Path()
+        for k in 0..<5 {
+            let a = Double(k) * 0.45 - 0.2
+            let root = CGPoint(x: sx - 6 + Double(k) * 3, y: feet - 49 + abs(Double(k) - 2) * 1.2)
+            hair.move(to: root)
+            hair.addLine(to: CGPoint(x: root.x - 7 - cos(a) * 3, y: root.y - 5 - sin(a + game.runPhase) * 1.5))
+        }
+        context.stroke(hair, with: .color(Color(red: 0.35, green: 0.22, blue: 0.12)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+        // Phone in the front hand, screen glowing
+        let hand = CGPoint(x: sx + 10, y: feet - 22 - swing / 2)
+        let phone = CGRect(x: hand.x - 1, y: hand.y - 11, width: 8, height: 13)
+        context.fill(Path(roundedRect: phone, cornerRadius: 2), with: .color(.black))
+        context.fill(Path(roundedRect: phone.insetBy(dx: 1.5, dy: 1.5), cornerRadius: 1), with: .color(accent))
     }
 }
 
