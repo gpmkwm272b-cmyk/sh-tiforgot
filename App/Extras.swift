@@ -1914,6 +1914,9 @@ final class VaultGame {
     var sound: Bool = UserDefaults.standard.object(forKey: "vault.sound") as? Bool ?? true {
         didSet { UserDefaults.standard.set(sound, forKey: "vault.sound") }
     }
+    var woman: Bool = UserDefaults.standard.bool(forKey: "vault.woman") {
+        didSet { UserDefaults.standard.set(woman, forKey: "vault.woman") }
+    }
     var skin: Int = UserDefaults.standard.integer(forKey: "vault.skin") {
         didSet { UserDefaults.standard.set(skin, forKey: "vault.skin") }
     }
@@ -2703,6 +2706,10 @@ struct VaultRunGame: View {
 
     private var skinPicker: some View {
         VStack(alignment: .leading, spacing: 6) {
+            Picker("Karakter", selection: Binding(get: { game.woman }, set: { game.woman = $0 })) {
+                Text("👨 Erkek").tag(false)
+                Text("👩 Kadın").tag(true)
+            }.pickerStyle(.segmented)
             Text("Görünüm · 💎 \(game.totalGems)").font(.caption.bold()).foregroundStyle(.secondary)
             HStack(spacing: 8) {
                 ForEach(Array(VaultGame.skins.enumerated()), id: \.offset) { i, s in
@@ -2939,13 +2946,27 @@ struct VaultRunGame: View {
         body.move(to: CGPoint(x: sx, y: feet - 29)); body.addLine(to: CGPoint(x: sx + 10, y: feet - 22 - swing / 2))
         body.move(to: CGPoint(x: sx, y: feet - 29)); body.addLine(to: CGPoint(x: sx - 10, y: feet - 22 + swing / 2))
         context.stroke(body, with: .color(ink), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-        // Messy hair blowing back while running
         var hair = Path()
-        for k in 0..<5 {
-            let a = Double(k) * 0.45 - 0.2
-            let root = CGPoint(x: sx - 6 + Double(k) * 3, y: feet - 49 + abs(Double(k) - 2) * 1.2)
-            hair.move(to: root)
-            hair.addLine(to: CGPoint(x: root.x - 7 - cos(a) * 3, y: root.y - 5 - sin(a + game.runPhase) * 1.5))
+        if game.woman {
+            // Long hair with a ponytail swinging behind, and a skirt.
+            hair.move(to: CGPoint(x: sx - 8, y: feet - 44)); hair.addQuadCurve(to: CGPoint(x: sx + 7, y: feet - 49), control: CGPoint(x: sx - 2, y: feet - 54))
+            let sway = sin(game.runPhase) * 4
+            hair.move(to: CGPoint(x: sx - 7, y: feet - 46))
+            hair.addQuadCurve(to: CGPoint(x: sx - 18, y: feet - 30 + sway), control: CGPoint(x: sx - 16, y: feet - 46))
+            hair.move(to: CGPoint(x: sx - 5, y: feet - 44))
+            hair.addQuadCurve(to: CGPoint(x: sx - 14, y: feet - 28 + sway), control: CGPoint(x: sx - 12, y: feet - 42))
+            var skirt = Path()
+            skirt.move(to: CGPoint(x: sx - 2, y: feet - 22)); skirt.addLine(to: CGPoint(x: sx + 2, y: feet - 22))
+            skirt.addLine(to: CGPoint(x: sx + 9, y: feet - 11)); skirt.addLine(to: CGPoint(x: sx - 9, y: feet - 11)); skirt.closeSubpath()
+            context.fill(skirt, with: .color(Color.pink.opacity(0.85)))
+        } else {
+            // Messy short hair blowing back while running
+            for k in 0..<5 {
+                let a = Double(k) * 0.45 - 0.2
+                let root = CGPoint(x: sx - 6 + Double(k) * 3, y: feet - 49 + abs(Double(k) - 2) * 1.2)
+                hair.move(to: root)
+                hair.addLine(to: CGPoint(x: root.x - 7 - cos(a) * 3, y: root.y - 5 - sin(a + game.runPhase) * 1.5))
+            }
         }
         context.stroke(hair, with: .color(Color(red: 0.35, green: 0.22, blue: 0.12)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
         // Phone in the front hand, screen glowing
