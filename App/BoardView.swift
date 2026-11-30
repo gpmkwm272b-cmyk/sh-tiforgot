@@ -171,7 +171,8 @@ struct BoardView: View {
                             Button(role: .destructive) { clearing = true } label: {
                                 Label("Geçmişi temizle", systemImage: "trash").font(.subheadline.bold())
                             }.padding(.top, 6)
-                            .confirmationDialog("Geçmişteki \(history.count) görev kalıcı olarak silinsin mi?", isPresented: $clearing, titleVisibility: .visible) {
+                            .alert("Geçmişteki \(history.count) görev kalıcı olarak silinsin mi?", isPresented: $clearing) {
+                                Button("Vazgeç", role: .cancel) {}
                                 Button("Hepsini sil", role: .destructive) { board.erase(Set(history.map(\.id))) }
                             }
                         }.font(.headline).padding(16)
