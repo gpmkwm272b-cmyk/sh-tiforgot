@@ -174,15 +174,20 @@ final class Board: ObservableObject {
     private func syncCards() async {
         let now = Date.now
         // Always-pinned tasks: the card stays until the task is done, and comes back at its next time.
+        // iOS only lets the app start a card while it is open, so pinned tasks due in the next
+        // 8 hours (the longest a card may live) are pinned ahead of time, showing their time.
+        let lead: TimeInterval = 8 * 3600
         if ActivityAuthorizationInfo().areActivitiesEnabled {
             let shown = Set(Activity<TaskCard>.activities.map(\.attributes.id))
-            for item in items where item.pinned == true && item.active(at: now) && !shown.contains(item.id) {
+            for item in items where item.pinned == true && !item.done && (item.end ?? .distantFuture) > now
+                && item.place == nil && item.horizon == .near
+                && item.start.timeIntervalSince(now) < lead && !shown.contains(item.id) {
                 let content = ActivityContent(state: TaskCard.ContentState(title: item.title, start: item.eventTime), staleDate: item.end)
                 _ = try? Activity.request(attributes: TaskCard(id: item.id), content: content, pushType: nil)
             }
         }
         for card in Activity<TaskCard>.activities {
-            if let item = items.first(where: { $0.id == card.attributes.id }), item.pinned == true, item.start > now {
+            if let item = items.first(where: { $0.id == card.attributes.id }), item.pinned == true, item.start.timeIntervalSince(now) >= lead {
                 await card.end(nil, dismissalPolicy: .immediate)
                 continue
             }

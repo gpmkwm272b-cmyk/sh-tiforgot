@@ -313,6 +313,9 @@ struct QuickParse {
             var hour: Int?
             var minute = 0
             var period: String?
+            // "11.30" is written as a 24-hour clock: it means 11.30 in the day, not 23.30.
+            var exact = false
+            var leadingZero = false
             func setDay(_ token: String) {
                 let start = cal.startOfDay(for: now)
                 switch token {
@@ -331,6 +334,8 @@ struct QuickParse {
                let h = int(m, 2), h <= 23 {
                 setDay(word(m, 1)!)
                 hour = h; minute = int(m, 3) ?? 0
+                exact = m.range(at: 3).location != NSNotFound
+                leadingZero = word(m, 2)?.hasPrefix("0") == true
                 cut.append(m.range)
             } else if let m = find(#"\b("# + dayWords + #")\b"# + suffix) {
                 setDay(word(m, 1)!)
@@ -355,6 +360,8 @@ struct QuickParse {
             }
             if hour == nil, let m = find(#"(?:\bsaat\s*)?(?<![\d.:/])([01]?\d|2[0-3])[.:]([0-5]\d)(?![\d.:/])"# + suffix) {
                 hour = int(m, 1); minute = int(m, 2) ?? 0; cut.append(m.range)
+                exact = true
+                leadingZero = word(m, 1)?.hasPrefix("0") == true
             } else if hour == nil, let m = find(#"\bsaat\s*([01]?\d|2[0-3])\b"# + suffix) {
                 hour = int(m, 1); cut.append(m.range)
             } else if hour == nil, let m = find(#"(?<![\d.:/])\b([01]?\d|2[0-3])'?(?:de|da|te|ta)\b"#) {
@@ -376,12 +383,12 @@ struct QuickParse {
                 case "öğle", "öğlen": if h < 6 { h += 12 }
                 case "öğleden sonra", "akşam": if h < 12 { h += 12 }
                 case "gece": if h >= 7 && h < 12 { h += 12 }
-                default: if (1...6).contains(h) { h += 12 }   // "saat 3" is almost always the afternoon.
+                default: if (1...6).contains(h) && !leadingZero { h += 12 }   // "saat 3" is almost always the afternoon; "05.30" is not.
                 }
                 var base = day ?? cal.startOfDay(for: now)
                 var date = cal.date(bySettingHour: h, minute: minute, second: 0, of: base)!
                 if day == nil && date <= now {
-                    if period == nil, h < 12, let later = cal.date(bySettingHour: h + 12, minute: minute, second: 0, of: base), later > now {
+                    if period == nil, h < 12, !exact, let later = cal.date(bySettingHour: h + 12, minute: minute, second: 0, of: base), later > now {
                         date = later
                     } else {
                         base = cal.date(byAdding: .day, value: 1, to: base)!

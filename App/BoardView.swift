@@ -319,7 +319,13 @@ struct BoardView: View {
         item.pinned = parsed.pinned ? true : nil
         item.important = parsed.important
         item.repeats = parsed.repeats
-        if parsed.repeats != nil { item.kind = .other }
+        if parsed.repeats != nil {
+            // Routines behave like the Rutin tile: pinned and repeated until done.
+            item.kind = .other
+            item.pinned = true
+            item.important = true
+            item.minutes = 30
+        }
         guard !item.title.isEmpty || parsed.date == nil else { return }
         quickTitle = ""; quickFocused = false
         if let date = parsed.date, !item.title.isEmpty {
@@ -398,7 +404,9 @@ struct BoardView: View {
                                 Text("\(done)/7 gün").font(.caption2.bold()).foregroundStyle(.secondary)
                             }
                         }.padding(.vertical, 10).padding(.horizontal, 14).contentShape(Rectangle())
+                            .background(Color(.secondarySystemGroupedBackground))
                     }.buttonStyle(.plain)
+                    .swipeToReveal(edit: { invitation = nil; edit = item }, delete: { withAnimation { board.erase([item.id]) } })
                     if index < routines.count - 1 { Divider().padding(.leading, 68) }
                 }
             }
@@ -490,6 +498,7 @@ struct Editor: View {
     @State private var finite: Bool
     @State private var until: Date
     @State private var pickingPlace = false
+    @State private var deleting = false
     @State private var newSlot = TurkeyCalendar.cal.date(bySettingHour: 22, minute: 0, second: 0, of: .now) ?? .now
     init(item: Reminder) {
         _item = State(initialValue: item)
@@ -617,6 +626,17 @@ struct Editor: View {
                         }
                     }
                 }
+                if board.items.contains(where: { $0.id == item.id }) {
+                    Section {
+                        Button(role: .destructive) { deleting = true } label: {
+                            Label(item.repeats != nil ? "Rutini sil" : "Görevi sil", systemImage: "trash")
+                        }
+                    }
+                }
+            }
+            .confirmationDialog(item.repeats != nil ? "Bu rutin ve gelecek tüm tekrarları silinsin mi?" : "Bu görev silinsin mi?",
+                                isPresented: $deleting, titleVisibility: .visible) {
+                Button("Sil", role: .destructive) { board.erase([item.id]); dismiss() }
             }
             .navigationTitle("Görev").navigationBarTitleDisplayMode(.inline)
             .toolbar {
