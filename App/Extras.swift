@@ -1561,7 +1561,7 @@ enum TriviaBank {
             result.append(TriviaQuestion(text: "\(title) hangi gün?", options: (randomDays(excluding: correct, count: 3) + [correct]).shuffled(), answer: correct))
         }
         let generalCount = max(0, 10 - result.count)
-        result += general.shuffled().prefix(generalCount).map { TriviaQuestion(text: $0.0, options: ([$0.1] + $0.2).shuffled(), answer: $0.1) }
+        result += freshGeneral(generalCount).map { TriviaQuestion(text: $0.0, options: ([$0.1] + $0.2).shuffled(), answer: $0.1) }
         return Array(result.shuffled().prefix(10))
     }
 }
@@ -1657,5 +1657,155 @@ struct TriviaGame: View {
         picked = nil
         index += 1
         if index == questions.count { newRecord = GameScores.record("trivia", score) }
+    }
+}
+
+extension TriviaBank {
+    static let world: [(String, String, [String])] = [
+        // Coğrafya
+        ("Avustralya'nın başkenti neresidir?", "Kanberra", ["Sidney", "Melbourne", "Perth"]),
+        ("Kanada'nın başkenti neresidir?", "Ottawa", ["Toronto", "Montreal", "Vancouver"]),
+        ("Brezilya'nın başkenti neresidir?", "Brasília", ["Rio de Janeiro", "São Paulo", "Salvador"]),
+        ("Japonya'nın başkenti neresidir?", "Tokyo", ["Osaka", "Kyoto", "Hiroşima"]),
+        ("İzlanda'nın başkenti neresidir?", "Reykjavik", ["Oslo", "Helsinki", "Kopenhag"]),
+        ("Mısır'ın başkenti neresidir?", "Kahire", ["İskenderiye", "Luksor", "Giza"]),
+        ("Arjantin'in başkenti neresidir?", "Buenos Aires", ["Santiago", "Montevideo", "Lima"]),
+        ("Güney Kore'nin başkenti neresidir?", "Seul", ["Busan", "Pyongyang", "Tokyo"]),
+        ("Dünyanın en yüksek dağı hangisidir?", "Everest", ["K2", "Kilimanjaro", "Mont Blanc"]),
+        ("Dünyanın en büyük sıcak çölü hangisidir?", "Sahra", ["Gobi", "Kalahari", "Atacama"]),
+        ("Yüzölçümü en büyük ülke hangisidir?", "Rusya", ["Kanada", "Çin", "ABD"]),
+        ("Dünyanın yüzölçümü en küçük ülkesi hangisidir?", "Vatikan", ["Monako", "San Marino", "Lihtenştayn"]),
+        ("Okyanusların en derin noktası hangisidir?", "Mariana Çukuru", ["Porto Riko Çukuru", "Japon Çukuru", "Tonga Çukuru"]),
+        ("Machu Picchu hangi ülkededir?", "Peru", ["Meksika", "Şili", "Bolivya"]),
+        ("Tac Mahal hangi ülkededir?", "Hindistan", ["Pakistan", "İran", "Bangladeş"]),
+        ("Sagrada Familia hangi şehirdedir?", "Barselona", ["Madrid", "Lizbon", "Sevilla"]),
+        ("Kolezyum hangi şehirdedir?", "Roma", ["Atina", "Napoli", "Milano"]),
+        ("Özgürlük Heykeli hangi şehirdedir?", "New York", ["Washington", "Boston", "Paris"]),
+        ("Bayrağında akçaağaç yaprağı olan ülke hangisidir?", "Kanada", ["İsviçre", "Avusturya", "Japonya"]),
+        ("Amazon yağmur ormanlarının büyük kısmı hangi ülkededir?", "Brezilya", ["Peru", "Kolombiya", "Venezuela"]),
+        ("Kilimanjaro Dağı hangi kıtadadır?", "Afrika", ["Asya", "Güney Amerika", "Avrupa"]),
+        ("Grönland hangi ülkeye bağlıdır?", "Danimarka", ["Norveç", "Kanada", "İzlanda"]),
+        ("Alplerin en yüksek dağı hangisidir?", "Mont Blanc", ["Matterhorn", "Eiger", "Zugspitze"]),
+        ("“Yükselen Güneş Ülkesi” olarak bilinen ülke hangisidir?", "Japonya", ["Çin", "Kore", "Tayland"]),
+        ("Giza piramitleri hangi ülkededir?", "Mısır", ["Meksika", "Sudan", "Irak"]),
+        ("Dünyada kaç kıta olduğu kabul edilir (yaygın model)?", "7", ["5", "6", "8"]),
+        // Tarih
+        ("Kristof Kolomb Amerika kıtasına hangi yıl ulaştı?", "1492", ["1453", "1519", "1607"]),
+        ("Magna Carta hangi yıl imzalandı?", "1215", ["1066", "1492", "1648"]),
+        ("ABD Bağımsızlık Bildirgesi hangi yıl ilan edildi?", "1776", ["1789", "1812", "1865"]),
+        ("Roma İmparatorluğu'nun ilk imparatoru kimdir?", "Augustus", ["Jül Sezar", "Neron", "Konstantin"]),
+        ("Büyük İskender hangi krallığın hükümdarıydı?", "Makedonya", ["Sparta", "Pers", "Roma"]),
+        ("Titanik hangi yıl battı?", "1912", ["1905", "1915", "1921"]),
+        ("Sovyetler Birliği hangi yıl dağıldı?", "1991", ["1989", "1985", "1993"]),
+        ("Napolyon son ve kesin yenilgisini hangi savaşta aldı?", "Waterloo", ["Austerlitz", "Leipzig", "Borodino"]),
+        ("Avrupa'da hareketli harflerle matbaayı geliştiren kişi kimdir?", "Johannes Gutenberg", ["Martin Luther", "Galileo Galilei", "Leonardo da Vinci"]),
+        ("İlk modern Olimpiyat Oyunları (1896) hangi şehirde yapıldı?", "Atina", ["Paris", "Londra", "Roma"]),
+        ("Osmanlı Devleti'nin kurucusu kimdir?", "Osman Bey", ["Orhan Bey", "Ertuğrul Gazi", "I. Murad"]),
+        ("Kanuni Sultan Süleyman'ın babası kimdir?", "Yavuz Sultan Selim", ["II. Bayezid", "Fatih Sultan Mehmet", "II. Selim"]),
+        ("Lozan Antlaşması hangi yıl imzalandı?", "1923", ["1920", "1922", "1926"]),
+        ("Sakarya Meydan Muharebesi hangi yıl yapıldı?", "1921", ["1919", "1920", "1922"]),
+        ("Martin Luther King “I Have a Dream” konuşmasını hangi yıl yaptı?", "1963", ["1955", "1968", "1971"]),
+        ("Nelson Mandela hangi ülkenin devlet başkanı oldu?", "Güney Afrika", ["Kenya", "Nijerya", "Zimbabve"]),
+        // Bilim
+        ("Altının kimyasal sembolü nedir?", "Au", ["Ag", "Al", "Gd"]),
+        ("Demirin kimyasal sembolü nedir?", "Fe", ["Ir", "De", "F"]),
+        ("Periyodik tablonun ilk elementi hangisidir?", "Hidrojen", ["Helyum", "Lityum", "Oksijen"]),
+        ("Havada en çok bulunan gaz hangisidir?", "Azot", ["Oksijen", "Karbondioksit", "Argon"]),
+        ("Bitkiler fotosentez için havadan hangi gazı alır?", "Karbondioksit", ["Oksijen", "Azot", "Hidrojen"]),
+        ("Evrensel çekim yasasını kim ortaya koydu?", "Isaac Newton", ["Galileo Galilei", "Albert Einstein", "Johannes Kepler"]),
+        ("Görelilik kuramını kim geliştirdi?", "Albert Einstein", ["Niels Bohr", "Max Planck", "Isaac Newton"]),
+        ("Su, deniz seviyesinde kaç derecede kaynar?", "100 °C", ["90 °C", "80 °C", "120 °C"]),
+        ("Güneş Sistemi'nin en büyük gezegeni hangisidir?", "Jüpiter", ["Satürn", "Neptün", "Uranüs"]),
+        ("“Kızıl Gezegen” olarak bilinen gezegen hangisidir?", "Mars", ["Venüs", "Jüpiter", "Merkür"]),
+        ("Belirgin halkalarıyla ünlü gezegen hangisidir?", "Satürn", ["Mars", "Merkür", "Venüs"]),
+        ("Işık yılı neyin ölçü birimidir?", "Uzaklık", ["Zaman", "Hız", "Parlaklık"]),
+        ("Ses hangi ortamda yayılamaz?", "Boşlukta", ["Suda", "Havada", "Demirde"]),
+        ("Elmas hangi elementten oluşur?", "Karbon", ["Silisyum", "Kalsiyum", "Kükürt"]),
+        ("Pi sayısının yaklaşık değeri nedir?", "3,14", ["2,71", "1,61", "3,41"]),
+        ("Evrim kuramıyla tanınan bilim insanı kimdir?", "Charles Darwin", ["Gregor Mendel", "Louis Pasteur", "Carl Linnaeus"]),
+        ("İki farklı bilim dalında Nobel kazanan ilk kişi kimdir?", "Marie Curie", ["Albert Einstein", "Linus Pauling", "Niels Bohr"]),
+        ("Çiçek hastalığına karşı ilk aşıyı geliştiren kimdir?", "Edward Jenner", ["Louis Pasteur", "Robert Koch", "Jonas Salk"]),
+        // İnsan vücudu ve sağlık
+        ("Yetişkin bir insanda kaç kemik bulunur?", "206", ["186", "212", "256"]),
+        ("İnsülin hangi organdan salgılanır?", "Pankreas", ["Karaciğer", "Böbrek", "Dalak"]),
+        ("Kana kırmızı rengini veren protein hangisidir?", "Hemoglobin", ["Melanin", "Kolajen", "Keratin"]),
+        ("Deri, saç ve göz rengini belirleyen pigment hangisidir?", "Melanin", ["Karoten", "Hemoglobin", "Bilirubin"]),
+        ("Cilt kanseri riskini en çok artıran güneş ışını hangisidir?", "Ultraviyole (UV)", ["Kızılötesi", "Görünür ışık", "Mikrodalga"]),
+        ("Deride güneş ışığıyla üretilen vitamin hangisidir?", "D vitamini", ["C vitamini", "B12 vitamini", "K vitamini"]),
+        ("C vitamini eksikliğinin yol açtığı hastalık hangisidir?", "Skorbüt", ["Raşitizm", "Beriberi", "Pellagra"]),
+        ("Bir çocukta kaç süt dişi bulunur?", "20", ["24", "16", "32"]),
+        ("Antibiyotikler hangi mikroplara karşı etkilidir?", "Bakteriler", ["Virüsler", "Prionlar", "Hepsi"]),
+        ("Saçı ve tırnağı oluşturan temel protein hangisidir?", "Keratin", ["Kolajen", "Elastin", "Albümin"]),
+        // Sanat ve edebiyat
+        ("“Suç ve Ceza” romanının yazarı kimdir?", "Dostoyevski", ["Tolstoy", "Çehov", "Gogol"]),
+        ("“Savaş ve Barış” romanının yazarı kimdir?", "Tolstoy", ["Dostoyevski", "Puşkin", "Turgenyev"]),
+        ("“Don Kişot” romanının yazarı kimdir?", "Cervantes", ["Dante", "Boccaccio", "Lope de Vega"]),
+        ("“Hamlet” oyununun yazarı kimdir?", "Shakespeare", ["Molière", "Goethe", "Marlowe"]),
+        ("“Sefiller” romanının yazarı kimdir?", "Victor Hugo", ["Balzac", "Flaubert", "Zola"]),
+        ("“1984” romanının yazarı kimdir?", "George Orwell", ["Aldous Huxley", "Ray Bradbury", "H. G. Wells"]),
+        ("“Yüzüklerin Efendisi”nin yazarı kimdir?", "J. R. R. Tolkien", ["C. S. Lewis", "George R. R. Martin", "J. K. Rowling"]),
+        ("“Küçük Prens”in yazarı kimdir?", "Antoine de Saint-Exupéry", ["Jules Verne", "Albert Camus", "Victor Hugo"]),
+        ("“Simyacı” romanının yazarı kimdir?", "Paulo Coelho", ["Gabriel García Márquez", "Isabel Allende", "Jorge Amado"]),
+        ("“Yıldızlı Gece” tablosu hangi ressamındır?", "Vincent van Gogh", ["Claude Monet", "Paul Cézanne", "Edgar Degas"]),
+        ("“Guernica” tablosu hangi ressamındır?", "Pablo Picasso", ["Salvador Dalí", "Joan Miró", "Henri Matisse"]),
+        ("“Çığlık” tablosu hangi ressamındır?", "Edvard Munch", ["Gustav Klimt", "Egon Schiele", "Van Gogh"]),
+        ("Sistina Şapeli'nin tavan fresklerini kim yaptı?", "Michelangelo", ["Rafael", "Donatello", "Botticelli"]),
+        ("“İnce Memed” romanının yazarı kimdir?", "Yaşar Kemal", ["Orhan Kemal", "Kemal Tahir", "Fakir Baykurt"]),
+        ("“Kürk Mantolu Madonna” romanının yazarı kimdir?", "Sabahattin Ali", ["Sait Faik", "Ahmet Hamdi Tanpınar", "Peyami Safa"]),
+        ("“Tutunamayanlar” romanının yazarı kimdir?", "Oğuz Atay", ["Yusuf Atılgan", "Bilge Karasu", "Orhan Pamuk"]),
+        ("“Saatleri Ayarlama Enstitüsü”nün yazarı kimdir?", "Ahmet Hamdi Tanpınar", ["Halit Ziya", "Reşat Nuri", "Yakup Kadri"]),
+        ("İstiklal Marşı'nın şairi kimdir?", "Mehmet Akif Ersoy", ["Namık Kemal", "Tevfik Fikret", "Ziya Gökalp"]),
+        // Müzik
+        ("“Ay Işığı Sonatı”nın bestecisi kimdir?", "Beethoven", ["Mozart", "Chopin", "Bach"]),
+        ("“Dört Mevsim”in bestecisi kimdir?", "Vivaldi", ["Händel", "Haydn", "Bach"]),
+        ("“Sihirli Flüt” operasının bestecisi kimdir?", "Mozart", ["Verdi", "Wagner", "Puccini"]),
+        ("The Beatles hangi şehirde kuruldu?", "Liverpool", ["Londra", "Manchester", "Dublin"]),
+        ("Standart bir piyanoda kaç tuş vardır?", "88", ["76", "96", "64"]),
+        ("“Yunus Emre” oratoryosunun bestecisi kimdir?", "Ahmet Adnan Saygun", ["Cemal Reşit Rey", "Ulvi Cemal Erkin", "Hasan Ferit Alnar"]),
+        // Spor
+        ("Futbolda bir takım sahada kaç oyuncuyla oynar?", "11", ["10", "9", "12"]),
+        ("Basketbolda bir takım sahada kaç oyuncuyla oynar?", "5", ["6", "7", "4"]),
+        ("Voleybolda bir takım sahada kaç oyuncuyla oynar?", "6", ["5", "7", "8"]),
+        ("FIFA Dünya Kupası kaç yılda bir düzenlenir?", "4", ["2", "3", "5"]),
+        ("Olimpiyat bayrağında kaç halka vardır?", "5", ["4", "6", "7"]),
+        ("Maraton koşusu kaç kilometredir?", "42,195 km", ["40 km", "21,1 km", "50 km"]),
+        ("Wimbledon tenis turnuvası hangi ülkede yapılır?", "İngiltere", ["Fransa", "ABD", "Avustralya"]),
+        ("Satranç tahtasında kaç kare vardır?", "64", ["49", "81", "100"]),
+        ("Tour de France hangi spor dalında yapılır?", "Bisiklet", ["Atletizm", "Yelken", "Otomobil"]),
+        // Buluşlar ve teknoloji
+        ("İlk motorlu uçağı uçuran kardeşler kimlerdir?", "Wright kardeşler", ["Lumière kardeşler", "Grimm kardeşler", "Montgolfier kardeşler"]),
+        ("World Wide Web'i (internet sitelerini) kim icat etti?", "Tim Berners-Lee", ["Bill Gates", "Steve Jobs", "Alan Turing"]),
+        ("Dinamiti kim icat etti?", "Alfred Nobel", ["Thomas Edison", "Nikola Tesla", "James Watt"]),
+        ("Microsoft'un kurucularından biri kimdir?", "Bill Gates", ["Steve Jobs", "Larry Page", "Jeff Bezos"]),
+        ("Apple'ın kurucularından biri kimdir?", "Steve Jobs", ["Bill Gates", "Mark Zuckerberg", "Elon Musk"]),
+        ("Ampulün yaygınlaşmasını sağlayan mucit kimdir?", "Thomas Edison", ["Nikola Tesla", "Benjamin Franklin", "Michael Faraday"]),
+        // Doğa ve hayvanlar
+        ("En hızlı kara hayvanı hangisidir?", "Çita", ["Aslan", "Antilop", "At"]),
+        ("Dünyanın en büyük memelisi hangisidir?", "Mavi balina", ["Fil", "Kambur balina", "Zürafa"]),
+        ("Dev pandanın ana besini nedir?", "Bambu", ["Okaliptüs", "Balık", "Meyve"]),
+        ("“Çölün gemisi” olarak bilinen hayvan hangisidir?", "Deve", ["At", "Lama", "Eşek"]),
+        ("Gökkuşağında kaç renk sayılır?", "7", ["5", "6", "8"]),
+        ("Kahvenin anavatanı olarak kabul edilen ülke hangisidir?", "Etiyopya", ["Brezilya", "Kolombiya", "Yemen"]),
+        // Kültür ve günlük hayat
+        ("Japonya'nın para birimi nedir?", "Yen", ["Yuan", "Won", "Ringgit"]),
+        ("İngiltere'nin para birimi nedir?", "Sterlin", ["Euro", "Dolar", "Frank"]),
+        ("İsviçre'nin para birimi nedir?", "İsviçre frangı", ["Euro", "Kron", "Sterlin"]),
+        ("Ana dili olarak en çok konuşulan dil hangisidir?", "Çince (Mandarin)", ["İngilizce", "İspanyolca", "Hintçe"]),
+        ("Bir haftada kaç saat vardır?", "168", ["144", "160", "172"]),
+        ("Paella hangi ülkenin yemeğidir?", "İspanya", ["İtalya", "Portekiz", "Meksika"]),
+        ("Suşi hangi ülkenin mutfağına aittir?", "Japonya", ["Çin", "Kore", "Tayland"]),
+        ("Pizza hangi ülkenin mutfağından dünyaya yayıldı?", "İtalya", ["Yunanistan", "Fransa", "ABD"]),
+    ]
+
+    /// Picks general questions the player hasn't seen yet; starts over once the pool is used up.
+    static func freshGeneral(_ count: Int) -> [(String, String, [String])] {
+        let pool = general + world
+        var seen = Set(UserDefaults.standard.stringArray(forKey: "trivia.seen") ?? [])
+        var unseen = pool.filter { !seen.contains($0.0) }
+        if unseen.count < count { seen = []; unseen = pool }
+        let picked = Array(unseen.shuffled().prefix(count))
+        seen.formUnion(picked.map(\.0))
+        UserDefaults.standard.set(Array(seen), forKey: "trivia.seen")
+        return picked
     }
 }
