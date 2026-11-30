@@ -384,7 +384,7 @@ struct BoardView: View {
             Text("Rutinlerim").font(.title3.bold())
             VStack(spacing: 0) {
                 ForEach(Array(routines.enumerated()), id: \.element.id) { index, item in
-                    Button { invitation = nil; edit = item } label: {
+                    Group {
                         HStack(spacing: 12) {
                             Text(item.kind?.emoji ?? "🔁").font(.title2)
                                 .frame(width: 42, height: 42).background(accent.opacity(0.2), in: RoundedRectangle(cornerRadius: 12))
@@ -411,7 +411,9 @@ struct BoardView: View {
                             }
                         }.padding(.vertical, 10).padding(.horizontal, 14).contentShape(Rectangle())
                             .background(Color(.secondarySystemGroupedBackground))
-                    }.buttonStyle(.plain)
+                    }
+                    // A tap opens it; a swipe only reveals Düzenle/Sil (a Button would fire on swipe too).
+                    .onTapGesture { invitation = nil; edit = item }
                     .swipeToReveal(edit: { invitation = nil; edit = item }, delete: { withAnimation { board.erase([item.id]) } })
                     if index < routines.count - 1 { Divider().padding(.leading, 68) }
                 }
@@ -640,8 +642,9 @@ struct Editor: View {
                     }
                 }
             }
-            .confirmationDialog(item.repeats != nil ? "Bu rutin ve gelecek tüm tekrarları silinsin mi?" : "Bu görev silinsin mi?",
-                                isPresented: $deleting, titleVisibility: .visible) {
+            .alert(item.repeats != nil ? "Bu rutin ve gelecek tüm tekrarları silinsin mi?" : "Bu görev silinsin mi?",
+                   isPresented: $deleting) {
+                Button("Vazgeç", role: .cancel) {}
                 Button("Sil", role: .destructive) { board.erase([item.id]); dismiss() }
             }
             .navigationTitle("Görev").navigationBarTitleDisplayMode(.inline)

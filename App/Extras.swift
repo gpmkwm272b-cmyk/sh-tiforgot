@@ -505,7 +505,8 @@ struct NoteEditor: View {
                     }
                 }
             }
-            .confirmationDialog("Bu liste silinsin mi?", isPresented: $deleting) {
+            .alert("Bu liste silinsin mi?", isPresented: $deleting) {
+                Button("Vazgeç", role: .cancel) {}
                 Button("Sil", role: .destructive) { board.deleteNote(note.id); dismiss() }
             }
             .onAppear { if !note.title.isEmpty && !Demo.enabled { bodyFocused = true } }
@@ -776,6 +777,10 @@ private struct SwipeReveal: ViewModifier {
             }
             .opacity(offset < -8 ? 1 : 0)
             content
+                // While open, taps on the row only close it; the catcher moves with the row so the
+                // revealed Düzenle/Sil buttons stay tappable.
+                .allowsHitTesting(offset == 0)
+                .overlay { if offset != 0 { Color.white.opacity(0.001).contentShape(Rectangle()).onTapGesture { close() } } }
                 .offset(x: offset)
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 20)
@@ -790,7 +795,6 @@ private struct SwipeReveal: ViewModifier {
                             }
                         }
                 )
-                .overlay { if offset != 0 { Color.white.opacity(0.001).onTapGesture { close() } } }
         }
     }
 
@@ -1235,7 +1239,8 @@ struct DeadlineEditor: View {
                     }.disabled(deadline.title.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            .confirmationDialog("Bu deadline silinsin mi?", isPresented: $deleting) {
+            .alert("Bu deadline silinsin mi?", isPresented: $deleting) {
+                Button("Vazgeç", role: .cancel) {}
                 Button("Sil", role: .destructive) { board.deleteDeadline(deadline.id); dismiss() }
             }
         }

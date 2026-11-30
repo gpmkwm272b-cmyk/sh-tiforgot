@@ -284,7 +284,8 @@ struct AnnualEditor: View {
                         }.disabled(day.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
-                .confirmationDialog("Bu kayıt ve gelecek tekrarları silinsin mi?", isPresented: $deleting) {
+                .alert("Bu kayıt ve gelecek tekrarları silinsin mi?", isPresented: $deleting) {
+                    Button("Vazgeç", role: .cancel) {}
                     Button("Sil", role: .destructive) {
                         if board.changeCalendar({ prefs in prefs.annual.removeAll { $0.id == day.id } }) { dismiss() }
                         else { error = board.message }
