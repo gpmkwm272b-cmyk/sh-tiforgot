@@ -548,6 +548,7 @@ struct CyclePrediction {
         averagePeriod = periodLengths.isEmpty ? 5 : periodLengths.reduce(0, +) / Double(periodLengths.count)
         lastStart = starts.last
         var next: [Date] = []
+        let window = recent.count < 2 ? 3 : min(7, max(1, Int((spread * 1.2).rounded())))
         if let last = starts.last {
             var k = 1.0
             while next.count < 6 {
