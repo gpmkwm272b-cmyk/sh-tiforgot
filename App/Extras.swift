@@ -680,6 +680,8 @@ enum Tour {
         TourPage(icon: "car.badge.gearshape", title: "Otomatik park kaydı",
                  text: "Arabanın Bluetooth’u ya da CarPlay’i kopunca yerini kendim kaydedebilirim. Bir kez kurman yeter:",
                  example: "Kestirmeler uygulaması → Otomasyon → +\n“Bluetooth” (ya da CarPlay) → arabanı seç\n“Bağlantı kesilince” → Hemen çalıştır\nEylem: “Park yerini kaydet”"),
+        TourPage(icon: "gamecontroller.fill", title: "Hafıza oyunları",
+                 text: "Sırayı hatırla, eşini bul ve bilgi yarışması. Yarışmada senin eklediğin doğum günlerini de sorarım; oynadıkça ezberlersin."),
         TourPage(icon: "tray.full.fill", title: "Geçmiş",
                  text: "Yaptığın işler Geçmiş’te durur. ⋯ ile geri yükle ya da tamamen sil."),
         TourPage(icon: "calendar", title: "Takvim ve özel günler",
@@ -1261,5 +1263,399 @@ struct PhotoViewer: View {
                     .foregroundStyle(.black, .white)
             }.padding()
         }
+    }
+}
+
+// MARK: - Memory games
+
+enum GameScores {
+    static func best(_ key: String) -> Int { UserDefaults.standard.integer(forKey: "best." + key) }
+    @discardableResult static func record(_ key: String, _ value: Int, lowerIsBetter: Bool = false) -> Bool {
+        let old = best(key)
+        let better = old == 0 || (lowerIsBetter ? value < old : value > old)
+        if better { UserDefaults.standard.set(value, forKey: "best." + key) }
+        return better
+    }
+}
+
+struct GamesHub: View {
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    NavigationLink { SequenceGame() } label: {
+                        row("square.grid.2x2.fill", "Sırayı hatırla", "Yanan kutuları aynı sırayla bas.", "Rekor: \(GameScores.best("sequence")) adım")
+                    }
+                    NavigationLink { PairsGame() } label: {
+                        row("rectangle.on.rectangle.angled", "Eşini bul", "Kartları çevir, eşleri bul.", GameScores.best("pairs") == 0 ? "Henüz rekor yok" : "Rekor: \(GameScores.best("pairs")) hamle")
+                    }
+                    NavigationLink { TriviaGame() } label: {
+                        row("questionmark.bubble.fill", "Bilgi yarışması", "Genel kültür, tarihler ve senin özel günlerin.", "Rekor: \(GameScores.best("trivia"))/10")
+                    }
+                } footer: { Text("Kısa bir mola, biraz da hafıza egzersizi.") }
+            }
+            .navigationTitle("Hafıza oyunları")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Kapat") { dismiss() } } }
+        }
+    }
+
+    private func row(_ icon: String, _ title: String, _ text: String, _ score: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).font(.title3).foregroundStyle(.black)
+                .frame(width: 46, height: 46).background(accent, in: RoundedRectangle(cornerRadius: 13))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline)
+                Text(text).font(.caption).foregroundStyle(.secondary)
+                Text(score).font(.caption2.bold()).foregroundStyle(.secondary)
+            }
+        }.padding(.vertical, 4)
+    }
+}
+
+// 1. Sequence (Simon-style)
+
+struct SequenceGame: View {
+    private let tiles = 9
+    @State private var sequence: [Int] = []
+    @State private var input: [Int] = []
+    @State private var lit: Int?
+    @State private var showing = false
+    @State private var over = false
+    @State private var started = false
+    @State private var newRecord = false
+
+    var body: some View {
+        VStack(spacing: 24) {
+            VStack(spacing: 4) {
+                Text(started ? "\(max(0, sequence.count - (over ? 1 : 0))) adım" : "Hazır mısın?").font(.largeTitle.bold()).monospacedDigit()
+                Text(over ? (newRecord ? "Yeni rekor! 🎉" : "Rekor: \(GameScores.best("sequence")) adım")
+                     : (showing ? "İzle…" : (started ? "Sıra sende" : "Kutular sırayla yanacak, aynı sırayla bas.")))
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
+                ForEach(0..<tiles, id: \.self) { i in
+                    RoundedRectangle(cornerRadius: 18)
+                        .fill(lit == i ? accent : Color(.secondarySystemGroupedBackground))
+                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color(.separator), lineWidth: 0.5))
+                        .aspectRatio(1, contentMode: .fit)
+                        .scaleEffect(lit == i ? 0.94 : 1)
+                        .animation(.easeOut(duration: 0.15), value: lit)
+                        .onTapGesture { tap(i) }
+                }
+            }.padding(.horizontal, 24).disabled(showing || over || !started)
+            if !started || over {
+                Button { start() } label: {
+                    Text(over ? "Tekrar oyna" : "Başla").font(.headline).foregroundStyle(.black)
+                        .frame(maxWidth: .infinity).padding(.vertical, 14).background(accent, in: RoundedRectangle(cornerRadius: 16))
+                }.padding(.horizontal, 24)
+            }
+            Spacer()
+        }
+        .padding(.top, 24)
+        .navigationTitle("Sırayı hatırla").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func start() {
+        sequence = []; over = false; started = true; newRecord = false
+        next()
+    }
+
+    private func next() {
+        input = []
+        sequence.append(Int.random(in: 0..<tiles))
+        Task { @MainActor in
+            showing = true
+            try? await Task.sleep(for: .milliseconds(500))
+            let speed = max(250, 650 - sequence.count * 25)
+            for i in sequence {
+                lit = i
+                try? await Task.sleep(for: .milliseconds(speed))
+                lit = nil
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+            showing = false
+        }
+    }
+
+    private func tap(_ i: Int) {
+        lit = i
+        Task { @MainActor in try? await Task.sleep(for: .milliseconds(180)); if lit == i { lit = nil } }
+        input.append(i)
+        guard sequence[input.count - 1] == i else {
+            over = true
+            newRecord = GameScores.record("sequence", sequence.count - 1)
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            return
+        }
+        if input.count == sequence.count {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            Task { @MainActor in try? await Task.sleep(for: .milliseconds(450)); next() }
+        }
+    }
+}
+
+// 2. Pairs
+
+struct PairsGame: View {
+    private struct Card: Identifiable { let id = UUID(); let symbol: String; var up = false; var matched = false }
+    private static let symbols = ["key.fill", "pills.fill", "car.fill", "alarm.fill", "gift.fill", "cart.fill", "bell.fill", "hourglass"]
+    @State private var cards: [Card] = []
+    @State private var moves = 0
+    @State private var busy = false
+    @State private var newRecord = false
+
+    private var won: Bool { !cards.isEmpty && cards.allSatisfy(\.matched) }
+
+    var body: some View {
+        VStack(spacing: 18) {
+            HStack {
+                Label("\(moves) hamle", systemImage: "hand.tap.fill")
+                Spacer()
+                let best = GameScores.best("pairs")
+                Text(best == 0 ? "Rekor yok" : "Rekor: \(best)")
+            }.font(.headline.monospacedDigit()).padding(.horizontal, 24)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+                ForEach(cards.indices, id: \.self) { i in
+                    let card = cards[i]
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 14)
+                            .fill(card.up || card.matched ? Color(.secondarySystemGroupedBackground) : accent)
+                        if card.up || card.matched {
+                            Image(systemName: card.symbol).font(.title).foregroundStyle(card.matched ? .secondary : .primary)
+                        } else {
+                            Text("?").font(.title.bold()).foregroundStyle(.black.opacity(0.5))
+                        }
+                    }
+                    .aspectRatio(0.8, contentMode: .fit)
+                    .rotation3DEffect(.degrees(card.up || card.matched ? 0 : 180), axis: (x: 0, y: 1, z: 0))
+                    .animation(.easeInOut(duration: 0.25), value: card.up)
+                    .onTapGesture { flip(i) }
+                }
+            }.padding(.horizontal, 20)
+            if won {
+                VStack(spacing: 8) {
+                    Text(newRecord ? "Yeni rekor! 🎉" : "Bitti! 👏").font(.title2.bold())
+                    Button { deal() } label: {
+                        Text("Tekrar oyna").font(.headline).foregroundStyle(.black)
+                            .frame(maxWidth: .infinity).padding(.vertical, 14).background(accent, in: RoundedRectangle(cornerRadius: 16))
+                    }.padding(.horizontal, 24)
+                }
+            }
+            Spacer()
+        }
+        .padding(.top, 20)
+        .navigationTitle("Eşini bul").navigationBarTitleDisplayMode(.inline)
+        .onAppear { if cards.isEmpty { deal() } }
+    }
+
+    private func deal() {
+        cards = (Self.symbols + Self.symbols).shuffled().map { Card(symbol: $0) }
+        moves = 0; newRecord = false
+    }
+
+    private func flip(_ i: Int) {
+        guard !busy, !cards[i].up, !cards[i].matched else { return }
+        cards[i].up = true
+        let open = cards.indices.filter { cards[$0].up && !cards[$0].matched }
+        guard open.count == 2 else { return }
+        moves += 1
+        if cards[open[0]].symbol == cards[open[1]].symbol {
+            cards[open[0]].matched = true; cards[open[1]].matched = true
+            cards[open[0]].up = false; cards[open[1]].up = false
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            if won { newRecord = GameScores.record("pairs", moves, lowerIsBetter: true) }
+        } else {
+            busy = true
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(800))
+                cards[open[0]].up = false; cards[open[1]].up = false
+                busy = false
+            }
+        }
+    }
+}
+
+// 3. Trivia
+
+struct TriviaQuestion: Identifiable {
+    let id = UUID()
+    let text: String
+    let options: [String]
+    let answer: String
+    var personal = false
+}
+
+enum TriviaBank {
+    static let general: [(String, String, [String])] = [
+        ("Türkiye Cumhuriyeti hangi yıl ilan edildi?", "1923", ["1920", "1919", "1924"]),
+        ("İstanbul hangi yıl fethedildi?", "1453", ["1461", "1402", "1517"]),
+        ("Malazgirt Meydan Muharebesi hangi yıl yapıldı?", "1071", ["1176", "1038", "1243"]),
+        ("TBMM hangi yıl açıldı?", "1920", ["1923", "1919", "1921"]),
+        ("Çanakkale Deniz Zaferi hangi yıl kazanıldı?", "1915", ["1918", "1912", "1922"]),
+        ("Harf İnkılabı hangi yıl yapıldı?", "1928", ["1925", "1934", "1923"]),
+        ("Türk kadınına milletvekili seçme ve seçilme hakkı hangi yıl verildi?", "1934", ["1930", "1923", "1946"]),
+        ("Atatürk hangi şehirde doğdu?", "Selanik", ["İstanbul", "Manastır", "Edirne"]),
+        ("Türkiye'nin en yüksek dağı hangisidir?", "Ağrı Dağı", ["Erciyes", "Uludağ", "Kaçkar Dağı"]),
+        ("Türkiye sınırları içinde doğup denize dökülen en uzun nehir hangisidir?", "Kızılırmak", ["Sakarya", "Yeşilırmak", "Fırat"]),
+        ("Nobel Edebiyat Ödülü'nü kazanan Türk yazar kimdir?", "Orhan Pamuk", ["Yaşar Kemal", "Nazım Hikmet", "Elif Şafak"]),
+        ("Fransız İhtilali hangi yıl başladı?", "1789", ["1776", "1815", "1848"]),
+        ("Birinci Dünya Savaşı hangi yıl başladı?", "1914", ["1912", "1918", "1939"]),
+        ("İkinci Dünya Savaşı hangi yıl sona erdi?", "1945", ["1944", "1939", "1950"]),
+        ("Berlin Duvarı hangi yıl yıkıldı?", "1989", ["1991", "1985", "1961"]),
+        ("İnsan Ay'a ilk kez hangi yıl ayak bastı?", "1969", ["1961", "1972", "1957"]),
+        ("Ay'a ilk ayak basan insan kimdir?", "Neil Armstrong", ["Yuri Gagarin", "Buzz Aldrin", "Michael Collins"]),
+        ("Güneş'e en yakın gezegen hangisidir?", "Merkür", ["Venüs", "Mars", "Dünya"]),
+        ("Güneş Sistemi'nde kaç gezegen vardır?", "8", ["9", "7", "10"]),
+        ("Dünyanın en büyük okyanusu hangisidir?", "Pasifik", ["Atlas", "Hint", "Arktik"]),
+        ("Yüzölçümü en büyük kıta hangisidir?", "Asya", ["Afrika", "Kuzey Amerika", "Avrupa"]),
+        ("Suyun kimyasal formülü nedir?", "H₂O", ["CO₂", "H₂O₂", "O₂"]),
+        ("En küçük asal sayı kaçtır?", "2", ["1", "3", "0"]),
+        ("Penisilini kim keşfetti?", "Alexander Fleming", ["Louis Pasteur", "Robert Koch", "Marie Curie"]),
+        ("DNA'nın çift sarmal yapısını kimler tanımladı?", "Watson ve Crick", ["Mendel ve Darwin", "Pasteur ve Koch", "Curie çifti"]),
+        ("İnsan vücudundaki en büyük organ hangisidir?", "Deri", ["Karaciğer", "Akciğer", "Beyin"]),
+        ("Sağlıklı bir insan hücresinde kaç kromozom bulunur?", "46", ["44", "48", "23"]),
+        ("İnsan kalbinde kaç oda vardır?", "4", ["2", "3", "6"]),
+        ("Retinol hangi vitaminin bir formudur?", "A vitamini", ["C vitamini", "D vitamini", "E vitamini"]),
+        ("Mona Lisa tablosunu kim yaptı?", "Leonardo da Vinci", ["Michelangelo", "Rafael", "Rembrandt"]),
+        ("Telefonun mucidi olarak bilinen kişi kimdir?", "Alexander Graham Bell", ["Thomas Edison", "Nikola Tesla", "Samuel Morse"]),
+        ("Rönesans hangi ülkede başladı?", "İtalya", ["Fransa", "İngiltere", "Almanya"]),
+        ("Antik Olimpiyat Oyunları hangi ülkede doğdu?", "Yunanistan", ["İtalya", "Mısır", "Türkiye"]),
+        ("Işığın boşluktaki hızı yaklaşık kaçtır?", "300.000 km/sn", ["30.000 km/sn", "3.000.000 km/sn", "150.000 km/sn"]),
+        ("Türkiye'nin başkenti hangi yıl Ankara oldu?", "1923", ["1920", "1924", "1938"]),
+    ]
+
+    static func round(annual: [AnnualDay]) -> [TriviaQuestion] {
+        var result: [TriviaQuestion] = []
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "tr_TR")
+        formatter.dateFormat = "d MMMM"
+        let cal = TurkeyCalendar.cal
+        func dayText(_ date: Date) -> String { formatter.string(from: date) }
+        func randomDays(excluding: String, count: Int) -> [String] {
+            var set: Set<String> = []
+            while set.count < count {
+                let d = cal.date(from: DateComponents(year: 2024, month: Int.random(in: 1...12), day: Int.random(in: 1...28)))!
+                let t = dayText(d)
+                if t != excluding { set.insert(t) }
+            }
+            return Array(set)
+        }
+        // Personal yearly days.
+        for day in annual.shuffled().prefix(4) where !day.name.isEmpty {
+            let correct = dayText(day.date)
+            let others = annual.filter { $0.id != day.id }.map { dayText($0.date) }.filter { $0 != correct }
+            let wrong = Array((Array(Set(others)).shuffled() + randomDays(excluding: correct, count: 3)).prefix(3))
+            let kind = day.kind.lowercased(with: Locale(identifier: "tr_TR"))
+            result.append(TriviaQuestion(text: "\(day.name) – \(kind) ne zaman?", options: (wrong + [correct]).shuffled(), answer: correct, personal: true))
+        }
+        if annual.count >= 2, let day = annual.randomElement() {
+            let wrong = annual.filter { $0.id != day.id }.map(\.name).shuffled().prefix(3)
+            result.append(TriviaQuestion(text: "\(dayText(day.date)) kimin \(day.kind.lowercased(with: Locale(identifier: "tr_TR")))?",
+                                         options: (Array(wrong) + [day.name]).shuffled(), answer: day.name, personal: true))
+        }
+        // Public days with fixed dates.
+        for (month, d, title) in TurkeyCalendar.holidays.shuffled().prefix(2) where title != "Cumhuriyet Bayramı başlangıcı" {
+            let date = cal.date(from: DateComponents(year: 2024, month: month, day: d))!
+            let correct = dayText(date)
+            result.append(TriviaQuestion(text: "\(title) hangi gün?", options: (randomDays(excluding: correct, count: 3) + [correct]).shuffled(), answer: correct))
+        }
+        let generalCount = max(0, 10 - result.count)
+        result += general.shuffled().prefix(generalCount).map { TriviaQuestion(text: $0.0, options: ([$0.1] + $0.2).shuffled(), answer: $0.1) }
+        return Array(result.shuffled().prefix(10))
+    }
+}
+
+struct TriviaGame: View {
+    @EnvironmentObject private var board: Board
+    @State private var questions: [TriviaQuestion] = []
+    @State private var index = 0
+    @State private var score = 0
+    @State private var picked: String?
+    @State private var newRecord = false
+
+    var body: some View {
+        VStack(spacing: 20) {
+            if questions.isEmpty {
+                ProgressView()
+            } else if index < questions.count {
+                let q = questions[index]
+                HStack {
+                    Text("Soru \(index + 1)/\(questions.count)").font(.subheadline.bold()).foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(score) doğru").font(.subheadline.bold().monospacedDigit())
+                }
+                ProgressView(value: Double(index), total: Double(questions.count)).tint(accent)
+                if q.personal {
+                    Label("Senin özel günlerin", systemImage: "gift.fill").font(.caption.bold()).foregroundStyle(.black)
+                        .padding(.horizontal, 10).padding(.vertical, 4).background(accent, in: Capsule())
+                }
+                Text(q.text).font(.title3.bold()).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                    .fixedSize(horizontal: false, vertical: true).padding(.vertical, 8)
+                VStack(spacing: 10) {
+                    ForEach(q.options, id: \.self) { option in
+                        Button { choose(option, q) } label: {
+                            HStack {
+                                Text(option).font(.headline)
+                                Spacer()
+                                if picked != nil && option == q.answer { Image(systemName: "checkmark.circle.fill") }
+                                else if picked == option { Image(systemName: "xmark.circle.fill") }
+                            }
+                            .foregroundStyle(.primary)
+                            .padding(16).frame(maxWidth: .infinity)
+                            .background(color(option, q), in: RoundedRectangle(cornerRadius: 14))
+                        }.buttonStyle(.plain).disabled(picked != nil)
+                    }
+                }
+                if picked != nil {
+                    Button { advance() } label: {
+                        Text(index == questions.count - 1 ? "Sonucu gör" : "Sonraki soru").font(.headline).foregroundStyle(.black)
+                            .frame(maxWidth: .infinity).padding(.vertical, 14).background(accent, in: RoundedRectangle(cornerRadius: 16))
+                    }
+                }
+            } else {
+                Spacer()
+                Text("\(score)/\(questions.count)").font(.system(size: 64, weight: .black, design: .rounded))
+                Text(newRecord ? "Yeni rekor! 🎉" : (score >= 8 ? "Hafızan sağlam 💪" : score >= 5 ? "Fena değil!" : "Biraz daha pratik 😅"))
+                    .font(.title3.bold())
+                if board.calendarPrefs.annual.isEmpty {
+                    Text("Takvime doğum günlerini eklersen onları da sorarım.").font(.footnote).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                Button { start() } label: {
+                    Text("Yeni tur").font(.headline).foregroundStyle(.black)
+                        .frame(maxWidth: .infinity).padding(.vertical, 14).background(accent, in: RoundedRectangle(cornerRadius: 16))
+                }
+                Spacer()
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .navigationTitle("Bilgi yarışması").navigationBarTitleDisplayMode(.inline)
+        .onAppear { if questions.isEmpty { start() } }
+    }
+
+    private func color(_ option: String, _ q: TriviaQuestion) -> Color {
+        guard let picked else { return Color(.secondarySystemGroupedBackground) }
+        if option == q.answer { return Color.green.opacity(0.25) }
+        if option == picked { return Color.red.opacity(0.25) }
+        return Color(.secondarySystemGroupedBackground)
+    }
+
+    private func start() {
+        questions = TriviaBank.round(annual: board.calendarPrefs.annual)
+        index = 0; score = 0; picked = nil; newRecord = false
+    }
+
+    private func choose(_ option: String, _ q: TriviaQuestion) {
+        picked = option
+        if option == q.answer { score += 1; UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+        else { UINotificationFeedbackGenerator().notificationOccurred(.error) }
+    }
+
+    private func advance() {
+        picked = nil
+        index += 1
+        if index == questions.count { newRecord = GameScores.record("trivia", score) }
     }
 }

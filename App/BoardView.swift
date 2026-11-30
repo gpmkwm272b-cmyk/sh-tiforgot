@@ -67,6 +67,7 @@ struct BoardView: View {
     @State private var newNote: NoteList?
     @State private var newDeadline: Deadline?
     @State private var showTour = false
+    @State private var showGames = false
     @State private var clearing = false
     @State private var viewingPhoto: PhotoBox?
     @State private var showPark = false
@@ -112,6 +113,7 @@ struct BoardView: View {
                         }.buttonStyle(.plain)
                     }
                     if let park { ParkCard(spot: park) { showPark = true } } else { tile("Park yerini kaydet", "car.fill") { showPark = true } }
+                    tile("Hafıza oyunları", "gamecontroller.fill") { showGames = true }
                     PasteButton(payloadType: String.self) { strings in
                         let (item, parsed) = MeetingForm.draft(strings.joined(separator: "\n"))
                         invitation = parsed
@@ -195,6 +197,7 @@ struct BoardView: View {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in park = ParkStore.read() }
             .sheet(item: $newNote) { NoteEditor(note: $0) }
             .sheet(item: $newDeadline) { DeadlineEditor(deadline: $0) }
+            .sheet(isPresented: $showGames) { GamesHub().environmentObject(board) }
             .fullScreenCover(item: $viewingPhoto) { box in PhotoViewer(image: box.image) }
             .onChange(of: board.openedNote) { _, id in
                 guard let id else { return }
