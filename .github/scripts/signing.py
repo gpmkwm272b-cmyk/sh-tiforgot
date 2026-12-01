@@ -123,5 +123,15 @@ if __name__ == "__main__":
         setup(sys.argv[2], sys.argv[3])
     elif sys.argv[1] == "wait":
         wait(sys.argv[2], sys.argv[3])
+    elif sys.argv[1] == "next":
+        # Prints the next free build number (one above the highest uploaded so far).
+        base = sys.argv[2]
+        apps = call("GET", f"/apps?filter[bundleId]={base}")["data"]
+        app = next(a["id"] for a in apps if a["attributes"]["bundleId"] == base)
+        builds = call("GET", f"/builds?filter[app]={app}&sort=-uploadedDate&limit=50&fields[builds]=version")["data"]
+        uploads = call("GET", f"/apps/{app}/buildUploads?limit=50&sort=-uploadedDate")["data"]
+        numbers = [int(b["attributes"]["version"]) for b in builds if b["attributes"]["version"].isdigit()]
+        numbers += [int(u["attributes"]["cfBundleVersion"]) for u in uploads if str(u["attributes"].get("cfBundleVersion", "")).isdigit()]
+        print(max(numbers or [100]) + 1)
     else:
         cleanup()
