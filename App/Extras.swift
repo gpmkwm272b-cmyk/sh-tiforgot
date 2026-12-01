@@ -9,6 +9,7 @@ import EventKit
 import WidgetKit
 import CoreLocation
 import MapKit
+import HealthKit
 #if canImport(AlarmKit)
 import AlarmKit
 #endif
@@ -718,7 +719,7 @@ enum Tour {
         TourPage(icon: "gamecontroller.fill", title: "Hafıza oyunları",
                  text: "Kasa Koşusu, sırayı hatırla, eşini bul ve bilgi yarışması. Kasa Koşusu’nda kelimeleri ezberle, engelleri aş, kapıda sırayla gir. Yarışmada senin doğum günlerini de sorarım."),
         TourPage(icon: "drop.fill", title: "Regl takibi",
-                 text: "Ayarlar’dan aç. Sonraki regli, olası aralığı ve doğurgan günleri tahmin ederim; düzensiz döngülerde aralığı genişletirim. Erkekler “Partnerim” seçsin, çikolata zamanını hatırlatayım 🍫"),
+                 text: "Ayarlar’dan aç. Takvimde güne dokunup kanama ve belirti gir; reglini, PMS dönemini ve doğurgan günleri tahmin ederim, tekrarlayan belirtilerini öğrenirim. Apple Sağlık ile eşitlenir. Erkekler “Partnerim” seçsin, çikolata zamanını hatırlatayım 🍫"),
         TourPage(icon: "tray.full.fill", title: "Geçmiş",
                  text: "Yaptığın işler Geçmiş’te durur. ⋯ ile geri yükle ya da tamamen sil."),
         TourPage(icon: "calendar", title: "Takvim ve özel günler",
@@ -3042,6 +3043,157 @@ extension Color {
     }
 }
 
+// MARK: - Apple Health sync for the cycle log
+
+/// Reads period, spotting and symptom records from Apple Health and writes this app's own
+/// records back. Only samples this app wrote are ever deleted or replaced.
+enum HealthSync {
+    static let store = HKHealthStore()
+    static var available: Bool { HKHealthStore.isHealthDataAvailable() }
+    static let flowType = HKCategoryType(.menstrualFlow)
+    static let spottingType = HKCategoryType(.intermenstrualBleeding)
+    static let symptomTypes: [CycleLog.Symptom: HKCategoryType] = [
+        .cramps: HKCategoryType(.abdominalCramps), .headache: HKCategoryType(.headache), .acne: HKCategoryType(.acne),
+        .bloating: HKCategoryType(.bloating), .breasts: HKCategoryType(.breastPain), .backPain: HKCategoryType(.lowerBackPain),
+        .fatigue: HKCategoryType(.fatigue), .mood: HKCategoryType(.moodChanges), .cravings: HKCategoryType(.appetiteChanges),
+        .nausea: HKCategoryType(.nausea), .sleep: HKCategoryType(.sleepChanges),
+    ]
+    static var allTypes: [HKCategoryType] { [flowType, spottingType] + Array(symptomTypes.values) }
+
+    static func authorize() async throws {
+        try await store.requestAuthorization(toShare: Set(allTypes.map { $0 as HKSampleType }),
+                                             read: Set(allTypes.map { $0 as HKObjectType }))
+    }
+
+    private static func samples(_ type: HKCategoryType, since: Date) async throws -> [HKCategorySample] {
+        try await withCheckedThrowingContinuation { cont in
+            let query = HKSampleQuery(sampleType: type, predicate: HKQuery.predicateForSamples(withStart: since, end: nil),
+                                      limit: HKObjectQueryNoLimit, sortDescriptors: nil) { _, results, error in
+                if let error { cont.resume(throwing: error) } else { cont.resume(returning: results as? [HKCategorySample] ?? []) }
+            }
+            store.execute(query)
+        }
+    }
+
+    private static func isOurs(_ sample: HKSample) -> Bool {
+        sample.sourceRevision.source.bundleIdentifier == Bundle.main.bundleIdentifier
+    }
+
+    private static func put(_ entry: CycleLog.DayLog, into log: inout CycleLog) {
+        log.days = ((log.days ?? []).filter { $0.date != entry.date } + [entry]).sorted { $0.date < $1.date }
+    }
+
+    /// Adds what Apple Health knows (from other apps and Health itself) to the log.
+    /// Returns the log and a short summary of what was added.
+    static func importing(into log: CycleLog, now: Date = .now) async throws -> (CycleLog, String) {
+        let cal = TurkeyCalendar.cal
+        let since = cal.date(byAdding: .year, value: -2, to: now)!
+        var log = log
+        var addedDays = 0
+        // Bleeding days: 1 unspecified, 2 light, 3 medium, 4 heavy, 5 none.
+        let flows = try await samples(flowType, since: since).filter { !isOurs($0) && (1...4).contains($0.value) }
+        var bleeding = Set<Date>()
+        for s in flows {
+            let d = cal.startOfDay(for: s.startDate)
+            bleeding.insert(d)
+            var entry = log.day(d) ?? CycleLog.DayLog(date: d)
+            if s.value >= 2 && entry.flow == nil {
+                entry.flow = CycleLog.Flow(rawValue: s.value - 1)
+                put(entry, into: &log)
+                addedDays += 1
+            }
+        }
+        // Group bleeding days into periods (a one-day gap still counts as the same period).
+        var added = 0
+        var run: [Date] = []
+        func flush() {
+            guard let s = run.first, let e = run.last else { return }
+            let overlaps = log.periods.contains { p in
+                let ps = cal.startOfDay(for: p.start), pe = cal.startOfDay(for: p.end ?? now)
+                return ps <= cal.date(byAdding: .day, value: 2, to: e)! && pe >= cal.date(byAdding: .day, value: -2, to: s)!
+            }
+            if !overlaps { log.periods.append(.init(start: s, end: e)); added += 1 }
+            run = []
+        }
+        for d in bleeding.sorted() {
+            if let last = run.last, (cal.dateComponents([.day], from: last, to: d).day ?? 0) > 2 { flush() }
+            run.append(d)
+        }
+        flush()
+        log.periods.sort { $0.start < $1.start }
+        // Spotting and symptoms.
+        for s in try await samples(spottingType, since: since) where !isOurs(s) {
+            let d = cal.startOfDay(for: s.startDate)
+            var entry = log.day(d) ?? CycleLog.DayLog(date: d)
+            if entry.flow == nil {
+                entry.flow = .spotting
+                put(entry, into: &log)
+                addedDays += 1
+            }
+        }
+        for (symptom, type) in symptomTypes {
+            // Severity and presence types use 1 for "not present"; appetite uses 1 for "no change".
+            for s in try await samples(type, since: since) where !isOurs(s) && s.value != 1 {
+                let d = cal.startOfDay(for: s.startDate)
+                var entry = log.day(d) ?? CycleLog.DayLog(date: d)
+                guard !entry.symptoms.contains(symptom) else { continue }
+                entry.symptoms.append(symptom)
+                put(entry, into: &log)
+                addedDays += 1
+            }
+        }
+        let summary = added == 0 && addedDays == 0
+            ? "Apple Sağlık’ta yeni kayıt yok."
+            : "Apple Sağlık’tan \(added) regl ve \(addedDays) günlük kayıt alındı."
+        return (log, summary)
+    }
+
+    /// Replaces this app's records in Apple Health with the current log (last year only).
+    static func push(_ log: CycleLog, now: Date = .now) async {
+        let cal = TurkeyCalendar.cal
+        let from = cal.date(byAdding: .year, value: -1, to: cal.startOfDay(for: now))!
+        let mine = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            HKQuery.predicateForObjects(from: HKSource.default()),
+            HKQuery.predicateForSamples(withStart: from, end: nil)])
+        let writable = allTypes.filter { store.authorizationStatus(for: $0) == .sharingAuthorized }
+        guard !writable.isEmpty else { return }
+        for type in writable {
+            _ = try? await withCheckedThrowingContinuation { (cont: CheckedContinuation<Int, Error>) in
+                store.deleteObjects(of: type, predicate: mine) { _, count, error in
+                    if let error { cont.resume(throwing: error) } else { cont.resume(returning: count) }
+                }
+            }
+        }
+        var out: [HKCategorySample] = []
+        func sample(_ type: HKCategoryType, _ value: Int, _ day: Date, _ meta: [String: Any]? = nil) {
+            guard writable.contains(type) else { return }
+            out.append(HKCategorySample(type: type, value: value, start: day, end: day, metadata: meta))
+        }
+        let p = CyclePrediction(log, now: now)
+        var periodDays = Set<Date>()
+        for period in log.periods {
+            let s = cal.startOfDay(for: period.start)
+            let e = cal.startOfDay(for: period.end ?? min(now, cal.date(byAdding: .day, value: Int(p.averagePeriod) - 1, to: s)!))
+            guard e >= from else { continue }
+            var d = s
+            while d <= e {
+                periodDays.insert(d)
+                // Flow: the logged amount, or "unspecified" when only the period dates are known.
+                let value = log.day(d)?.flow.map { $0 == .spotting ? 2 : $0.rawValue + 1 } ?? 1
+                if d >= from { sample(flowType, value, d, [HKMetadataKeyMenstrualCycleStart: d == s]) }
+                d = cal.date(byAdding: .day, value: 1, to: d)!
+            }
+        }
+        for entry in log.days ?? [] where entry.date >= from {
+            if entry.flow == .spotting && !periodDays.contains(entry.date) { sample(spottingType, 0, entry.date) }
+            for symptom in entry.symptoms {
+                if let type = symptomTypes[symptom] { sample(type, 0, entry.date) }
+            }
+        }
+        if !out.isEmpty { try? await store.save(out) }
+    }
+}
+
 // MARK: - Menstrual cycle
 
 extension CyclePrediction.Level {
@@ -3138,9 +3290,15 @@ struct CycleScreen: View {
     @State private var startDate = Date.now
     @State private var asking = false
     @State private var editingPeriod: CycleLog.Period?
+    @State private var editingDay: DayPick?
+    @State private var healthNote: String?
+    @State private var syncing = false
     private let cal = TurkeyCalendar.cal
 
+    struct DayPick: Identifiable { let date: Date; var id: Date { date } }
+
     private var prediction: CyclePrediction { CyclePrediction(log) }
+    private var insights: CycleInsights { CycleInsights(log) }
     private var openPeriod: CycleLog.Period? { log.periods.last { $0.end == nil } }
 
     var body: some View {
@@ -3154,7 +3312,7 @@ struct CycleScreen: View {
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                     .task { unlocked = await CycleLock.unlock() }
                 } else {
-                    content
+                    content.task { if log.healthSync == true && HealthSync.available { await importHealth() } }
                 }
             }
             .navigationTitle(log.forPartner ? "Partnerimin döngüsü" : "Döngüm").navigationBarTitleDisplayMode(.inline)
@@ -3170,23 +3328,33 @@ struct CycleScreen: View {
                     if let day = p.cycleDay(), openPeriod != nil || day <= Int(p.averageCycle * 1.6) {
                         Text("Döngünün \(day). günü").font(.subheadline.bold()).foregroundStyle(.secondary)
                     }
-                    if let next = p.nextStarts.first {
+                    if !log.predictsPeriods, let factor = log.factor {
+                        Text(factor.title).font(.title2.bold())
+                        Text("Bu dönemde regl tahmini ve hatırlatmaları duraklatıldı. Kanama olursa yine de kaydedebilirsin.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    } else if let next = p.nextStarts.first {
                         let from = cal.date(byAdding: .day, value: -p.window, to: next)!
                         let to = cal.date(byAdding: .day, value: p.window, to: next)!
-                        Text("Sonraki regl").font(.caption).foregroundStyle(.secondary)
+                        Text(log.factor == .hormonal ? "Sonraki kanama (tahmini)" : "Sonraki regl").font(.caption).foregroundStyle(.secondary)
                         Text(next, format: .dateTime.day().month(.wide).weekday(.wide)).font(.title2.bold())
                         Text("Olası aralık: \(from.formatted(.dateTime.day().month())) – \(to.formatted(.dateTime.day().month())) · Tahmin güveni: \(p.confidence)")
                             .font(.caption).foregroundStyle(.secondary)
+                        if !log.forPartner, let window = insights.pmsWindow(before: next) {
+                            Text("Olası PMS: \(window.from.formatted(.dateTime.day().month())) – \(window.to.formatted(.dateTime.day().month()))")
+                                .font(.caption.bold()).foregroundStyle(.pink)
+                        }
                     } else {
                         Text("Başlamak için son regl tarihini gir.").font(.headline)
                     }
-                    let level = p.fertility(.now)
-                    HStack(spacing: 8) {
-                        Text("Bugün doğurganlık:").font(.subheadline)
-                        Text(level.title).font(.subheadline.bold()).padding(.horizontal, 10).padding(.vertical, 3)
-                            .background(level.color, in: Capsule())
+                    if log.showsFertility {
+                        let level = p.fertility(.now)
+                        HStack(spacing: 8) {
+                            Text("Bugün doğurganlık:").font(.subheadline)
+                            Text(level.title).font(.subheadline.bold()).padding(.horizontal, 10).padding(.vertical, 3)
+                                .background(level.color, in: Capsule())
+                        }
+                        Text(cycleLine(log, p)).font(.subheadline)
                     }
-                    Text(cycleLine(log, p)).font(.subheadline)
                 }.padding(.vertical, 4)
             }
             Section {
@@ -3209,7 +3377,69 @@ struct CycleScreen: View {
                 }
             } footer: { Text("Geçmiş regl tarihlerini de girersen tahmin çok daha isabetli olur.") }
 
-            Section("Takvim") { monthView(p) }
+            Section {
+                monthView(p)
+            } header: { Text("Takvim") } footer: { Text("Kanama, belirti ya da not eklemek için bir güne dokun.") }
+            .sheet(item: $editingDay) { pick in
+                CycleDaySheet(entry: log.day(pick.date) ?? CycleLog.DayLog(date: pick.date)) { edited in
+                    log.setDay(edited)
+                    save()
+                }
+            }
+
+            let found = insights
+            if !found.deviations.isEmpty {
+                Section {
+                    ForEach(found.deviations, id: \.self) { d in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Label(d.title, systemImage: "exclamationmark.triangle.fill").font(.subheadline.bold()).foregroundStyle(.orange)
+                            Text(d.detail).font(.caption).foregroundStyle(.secondary)
+                        }.padding(.vertical, 2)
+                    }
+                } header: { Text("Dikkat") } footer: {
+                    Text("Bu bir teşhis değil, kayıtlarına dayanan bir gözlem. Devam ederse bir kadın doğum uzmanına danışabilirsin.")
+                }
+            }
+            if !log.forPartner {
+                Section {
+                    if found.pms.isEmpty {
+                        Text("Takvimde günlere belirti ekledikçe, reglden önce tekrarlayan belirtilerini burada göreceksin.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    ForEach(found.pms, id: \.symptom) { pattern in
+                        HStack {
+                            Text(pattern.symptom.emoji)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(pattern.symptom.title).font(.subheadline.bold())
+                                Text("Genelde reglden \(pattern.lead) gün önce · \(pattern.cycles) döngüde").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } header: { Text("Kişisel örüntülerin") } footer: {
+                    if !found.pms.isEmpty { Text("Bu dönem yaklaşınca bir gün önceden haber veririm.") }
+                }
+            }
+
+            Section {
+                Picker("Durum", selection: Binding(get: { log.factor }, set: { log.factor = $0; save() })) {
+                    Text("Yok").tag(CycleLog.Factor?.none)
+                    ForEach(CycleLog.Factor.allCases, id: \.self) { Text($0.title).tag(CycleLog.Factor?.some($0)) }
+                }
+            } header: { Text("Durum") } footer: {
+                Text("Hamilelik ve emzirmede regl tahmini durur. Hormonal doğum kontrolünde doğurganlık gösterilmez. Durum seçiliyken uyarılar kapalıdır.")
+            }
+
+            if HealthSync.available {
+                Section {
+                    Toggle(isOn: Binding(get: { log.healthSync ?? false }, set: { on in Task { await setHealth(on) } })) {
+                        Label("Apple Sağlık ile eşitle", systemImage: "heart.fill")
+                    }.tint(.pink).disabled(syncing)
+                    if syncing { ProgressView() }
+                    if let healthNote { Text(healthNote).font(.footnote).foregroundStyle(.secondary) }
+                } header: { Text("Apple Sağlık") } footer: {
+                    Text("Sağlık’taki eski regl ve belirti kayıtların buraya gelir, buradaki kayıtların Sağlık’a yazılır. Veriler telefonundan çıkmaz.")
+                }
+            }
 
             if p.cycleCount > 0 {
                 Section("Özet") {
@@ -3277,21 +3507,32 @@ struct CycleScreen: View {
                     let day = cal.date(byAdding: .day, value: i, to: first)!
                     let logged = loggedPeriod(day, p)
                     let predicted = !logged && p.isPredictedPeriod(day)
-                    let level = p.fertility(day)
-                    let ovulation = p.nextStarts.contains { cal.isDate(p.ovulation(before: $0), inSameDayAs: day) }
-                        || (p.lastStart.map { cal.isDate(p.ovulation(before: cal.date(byAdding: .day, value: Int(p.averageCycle.rounded()), to: $0)!), inSameDayAs: day) } ?? false)
-                    ZStack {
-                        Circle().fill(logged ? Color.pink : (predicted ? Color.pink.opacity(0.3) : (level == .low ? Color.clear : level.color)))
-                        Text("\(i + 1)").font(.subheadline.monospacedDigit())
-                            .foregroundStyle(logged ? Color.white : Color.primary)
-                        if ovulation { Circle().fill(Color.blue).frame(width: 6, height: 6).offset(y: 13) }
-                        if cal.isDateInToday(day) { Circle().stroke(Color.primary, lineWidth: 1.5) }
-                    }.frame(height: 34)
+                    let level = log.showsFertility ? p.fertility(day) : .low
+                    let ovulation = log.showsFertility && (p.nextStarts.contains { cal.isDate(p.ovulation(before: $0), inSameDayAs: day) }
+                        || (p.lastStart.map { cal.isDate(p.ovulation(before: cal.date(byAdding: .day, value: Int(p.averageCycle.rounded()), to: $0)!), inSameDayAs: day) } ?? false))
+                    let entry = log.day(day)
+                    Button { if day <= .now { editingDay = DayPick(date: cal.startOfDay(for: day)) } } label: {
+                        ZStack {
+                            Circle().fill(logged ? Color.pink : (predicted && log.predictsPeriods ? Color.pink.opacity(0.3) : (level == .low ? Color.clear : level.color)))
+                            if entry?.flow == .spotting && !logged { Circle().stroke(Color.pink, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])) }
+                            Text("\(i + 1)").font(.subheadline.monospacedDigit())
+                                .foregroundStyle(logged ? Color.white : Color.primary)
+                            if ovulation { Circle().fill(Color.blue).frame(width: 6, height: 6).offset(y: 13) }
+                            if !(entry?.symptoms.isEmpty ?? true) || !(entry?.note.isEmpty ?? true) {
+                                Circle().fill(Color.orange).frame(width: 6, height: 6).offset(x: 11, y: -11)
+                            }
+                            if cal.isDateInToday(day) { Circle().stroke(Color.primary, lineWidth: 1.5) }
+                        }.frame(height: 34).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
                 }
             }
             HStack(spacing: 10) {
-                legend(Color.pink, "Regl"); legend(Color.pink.opacity(0.3), "Tahmin"); legend(Color.blue.opacity(0.5), "Doğurgan")
-                HStack(spacing: 3) { Circle().fill(Color.blue).frame(width: 6, height: 6); Text("Yumurtlama") }
+                legend(Color.pink, "Regl"); legend(Color.pink.opacity(0.3), "Tahmin")
+                if log.showsFertility {
+                    legend(Color.blue.opacity(0.5), "Doğurgan")
+                    HStack(spacing: 3) { Circle().fill(Color.blue).frame(width: 6, height: 6); Text("Yumurtlama") }
+                }
+                legend(Color.orange, "Not")
             }.font(.caption2).foregroundStyle(.secondary)
         }
     }
@@ -3312,6 +3553,81 @@ struct CycleScreen: View {
     private func save() {
         try? CycleStore.write(log)
         board.refresh()
+        if log.healthSync == true { let copy = log; Task.detached { await HealthSync.push(copy) } }
+    }
+
+    /// Turning sync on asks for permission, brings in Health's history and writes ours back.
+    private func setHealth(_ on: Bool) async {
+        guard on else { log.healthSync = false; save(); healthNote = nil; return }
+        syncing = true
+        defer { syncing = false }
+        do {
+            try await HealthSync.authorize()
+            log.healthSync = true
+            await importHealth()
+        } catch { healthNote = "Apple Sağlık’a bağlanılamadı. " + error.localizedDescription }
+    }
+
+    private func importHealth() async {
+        do {
+            let (merged, summary) = try await HealthSync.importing(into: log)
+            log = merged
+            healthNote = summary
+        } catch { healthNote = "Apple Sağlık okunamadı. " + error.localizedDescription }
+        save()
+    }
+}
+
+/// Bleeding, symptoms and a note for one day.
+struct CycleDaySheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var entry: CycleLog.DayLog
+    let save: (CycleLog.DayLog) -> Void
+
+    init(entry: CycleLog.DayLog, save: @escaping (CycleLog.DayLog) -> Void) {
+        _entry = State(initialValue: entry)
+        self.save = save
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Kanama") {
+                    Picker("Kanama", selection: $entry.flow) {
+                        Text("Yok").tag(CycleLog.Flow?.none)
+                        ForEach(CycleLog.Flow.allCases, id: \.self) { Text($0.title).tag(CycleLog.Flow?.some($0)) }
+                    }.pickerStyle(.segmented)
+                }
+                Section("Belirtiler") {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                        ForEach(CycleLog.Symptom.allCases, id: \.self) { s in
+                            let on = entry.symptoms.contains(s)
+                            Button {
+                                if on { entry.symptoms.removeAll { $0 == s } } else { entry.symptoms.append(s) }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Text(s.emoji)
+                                    Text(s.title).font(.footnote.bold()).lineLimit(1).minimumScaleFactor(0.8)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 10).padding(.vertical, 9)
+                                .foregroundStyle(on ? Color.white : Color.primary)
+                                .background(on ? Color.pink : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding(.vertical, 4)
+                }
+                Section("Not") {
+                    TextField("Bugün nasılsın?", text: $entry.note, axis: .vertical)
+                }
+            }
+            .navigationTitle(entry.date.formatted(.dateTime.day().month(.wide).weekday(.wide)))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Kaydet") { save(entry); dismiss() } }
+            }
+        }
     }
 }
 

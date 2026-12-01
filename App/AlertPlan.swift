@@ -226,7 +226,7 @@ extension AlertPlan {
             let noteNoticesAll = NoteNotice.all(now: now)
             let cycleRequests: [UNNotificationRequest] = {
                 let log = CycleStore.read()
-                guard log.enabled, let next = CyclePrediction(log, now: now).nextStarts.first else { return [] }
+                guard log.enabled, log.predictsPeriods, let next = CyclePrediction(log, now: now).nextStarts.first else { return [] }
                 let cal = TurkeyCalendar.cal
                 var out: [UNNotificationRequest] = []
                 func add(_ day: Date, _ title: String, _ body: String, _ tag: String) {
@@ -246,6 +246,12 @@ extension AlertPlan {
                 } else {
                     add(cal.date(byAdding: .day, value: -2, to: next)!, "🌸 Regl yaklaşıyor", "2 gün içinde bekleniyor. Çantana ped/tampon koymayı unutma.", "before")
                     add(cal.date(byAdding: .day, value: 3, to: next)!, "🌸 Regl başladı mı?", "Tahmin edilen günden 3 gün geçti. Başladıysa kaydetmeyi unutma.", "late")
+                    // Heads-up for the symptoms that usually come before the period.
+                    let insights = CycleInsights(log, now: now)
+                    if let window = insights.pmsWindow(before: next) {
+                        let names = insights.pms.prefix(3).map { $0.symptom.title.lowercased() }.joined(separator: ", ")
+                        add(window.from, "🌸 PMS dönemi yaklaşıyor", "Bu günlerde genelde \(names) oluyor. Kendine iyi bak.", "pms")
+                    }
                 }
                 return out
             }()

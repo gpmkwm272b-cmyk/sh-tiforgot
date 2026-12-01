@@ -513,10 +513,178 @@ struct CycleLog: Codable, Equatable {
         var flow: Int?          // 1 light … 3 heavy
         var note = ""
     }
+    enum Flow: Int, Codable, CaseIterable {
+        case spotting, light, medium, heavy
+        var title: String { ["Lekelenme", "Hafif", "Orta", "Yoğun"][rawValue] }
+    }
+    enum Symptom: String, Codable, CaseIterable {
+        case cramps, headache, acne, bloating, breasts, backPain, fatigue, mood, anxiety, cravings, nausea, sleep
+        var title: String {
+            switch self {
+            case .cramps: "Kramp"; case .headache: "Baş ağrısı"; case .acne: "Sivilce"; case .bloating: "Şişkinlik"
+            case .breasts: "Göğüs hassasiyeti"; case .backPain: "Bel ağrısı"; case .fatigue: "Yorgunluk"; case .mood: "Ruh hali değişimi"
+            case .anxiety: "Kaygı"; case .cravings: "Tatlı krizi / iştah"; case .nausea: "Bulantı"; case .sleep: "Uyku sorunu"
+            }
+        }
+        var emoji: String {
+            switch self {
+            case .cramps: "🌀"; case .headache: "🤕"; case .acne: "🔴"; case .bloating: "🎈"; case .breasts: "💗"; case .backPain: "🦴"
+            case .fatigue: "😴"; case .mood: "🎭"; case .anxiety: "😟"; case .cravings: "🍫"; case .nausea: "🤢"; case .sleep: "🌙"
+            }
+        }
+    }
+    /// One day's notes: bleeding, symptoms and free text.
+    struct DayLog: Codable, Equatable, Identifiable {
+        var date: Date
+        var flow: Flow?
+        var symptoms: [Symptom] = []
+        var note = ""
+        var id: Date { date }
+        var isEmpty: Bool { flow == nil && symptoms.isEmpty && note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+    /// Situations that change what a cycle looks like; predictions and warnings adapt to them.
+    enum Factor: String, Codable, CaseIterable {
+        case pregnant, breastfeeding, hormonal
+        var title: String {
+            switch self { case .pregnant: "Hamileyim"; case .breastfeeding: "Emziriyorum"; case .hormonal: "Hormonal doğum kontrolü" }
+        }
+    }
+
     var enabled = false
     var forPartner = false
     var faceID = false
     var periods: [Period] = []
+    // Optional so that logs saved by earlier versions still load.
+    var days: [DayLog]?
+    var factor: Factor?
+    var healthSync: Bool?
+
+    /// Period dates are not expected while pregnant or breastfeeding.
+    var predictsPeriods: Bool { factor != .pregnant && factor != .breastfeeding }
+    /// Fertile days mean nothing on hormonal birth control, pregnancy or breastfeeding.
+    var showsFertility: Bool { factor == nil }
+
+    func day(_ date: Date) -> DayLog? {
+        let d = TurkeyCalendar.cal.startOfDay(for: date)
+        return days?.first { $0.date == d }
+    }
+
+    /// Saves a day's notes (an empty entry removes it). Bleeding on a day outside any period
+    /// starts or extends one, so logging day by day builds the period history.
+    mutating func setDay(_ entry: DayLog, now: Date = .now) {
+        let cal = TurkeyCalendar.cal
+        var e = entry
+        e.date = cal.startOfDay(for: entry.date)
+        var all = (days ?? []).filter { $0.date != e.date }
+        if !e.isEmpty { all.append(e) }
+        days = all.sorted { $0.date < $1.date }
+        if let flow = e.flow, flow != .spotting { markBleeding(e.date, now: now) }
+    }
+
+    mutating func markBleeding(_ day: Date, now: Date = .now) {
+        let cal = TurkeyCalendar.cal
+        let d = cal.startOfDay(for: day)
+        func dayOf(_ x: Date) -> Date { cal.startOfDay(for: x) }
+        // Already inside a period (an ongoing one counts up to today).
+        if periods.contains(where: { dayOf($0.start) <= d && d <= dayOf($0.end ?? now) }) { return }
+        if let i = periods.firstIndex(where: { $0.end.map { cal.date(byAdding: .day, value: 1, to: dayOf($0))! == d } ?? false }) {
+            periods[i].end = d; return
+        }
+        if let i = periods.firstIndex(where: { cal.date(byAdding: .day, value: -1, to: dayOf($0.start))! == d }) {
+            periods[i].start = d; return
+        }
+        periods.append(Period(start: d, end: cal.isDate(d, inSameDayAs: now) ? nil : d))
+        periods.sort { $0.start < $1.start }
+    }
+}
+
+/// Patterns learned from the log: symptoms that usually come before a period, and signs worth
+/// mentioning to a doctor. Thresholds follow the kinds of checks Apple Health describes.
+struct CycleInsights {
+    struct Pattern: Equatable {
+        let symptom: CycleLog.Symptom
+        let lead: Int        // typical days before the period
+        let cycles: Int      // in how many cycles it showed up
+    }
+    enum Deviation: String, CaseIterable {
+        case irregular, infrequent, prolonged, spotting
+        var title: String {
+            switch self {
+            case .irregular: "Düzensiz döngüler"
+            case .infrequent: "Seyrek regl"
+            case .prolonged: "Uzun süren regl"
+            case .spotting: "Tekrarlayan lekelenme"
+            }
+        }
+        var detail: String {
+            switch self {
+            case .irregular: "Son 6 ayda döngü uzunlukların arasında 17 günden fazla fark var."
+            case .infrequent: "Son 6 ayda en fazla 2 regl kaydın var."
+            case .prolonged: "Son 6 ayda en az 2 regl 10 gün ya da daha uzun sürdü."
+            case .spotting: "Son 6 ayda en az 2 döngüde regl dışında lekelenme kaydettin."
+            }
+        }
+    }
+
+    var pms: [Pattern] = []
+    var deviations: [Deviation] = []
+
+    init(_ log: CycleLog, now: Date = .now) {
+        let cal = TurkeyCalendar.cal
+        let today = cal.startOfDay(for: now)
+        let starts = log.periods.map { cal.startOfDay(for: $0.start) }.sorted()
+        let days = log.days ?? []
+        func dayDiff(_ a: Date, _ b: Date) -> Int { cal.dateComponents([.day], from: a, to: b).day ?? 0 }
+
+        // PMS: symptoms logged 1–5 days before a period, in at least 2 cycles and half of the
+        // cycles that have any notes in that stretch.
+        var leads: [CycleLog.Symptom: [Int]] = [:]
+        var observed = 0
+        for start in starts where start <= today {
+            let before = days.filter { let d = dayDiff($0.date, start); return (1...5).contains(d) }
+            if !before.isEmpty { observed += 1 }
+            var earliest: [CycleLog.Symptom: Int] = [:]
+            for entry in before {
+                for s in entry.symptoms { earliest[s] = max(earliest[s] ?? 0, dayDiff(entry.date, start)) }
+            }
+            for (s, lead) in earliest { leads[s, default: []].append(lead) }
+        }
+        pms = leads.compactMap { s, list in
+            guard list.count >= 2, list.count * 2 >= observed else { return nil }
+            let sorted = list.sorted()
+            return Pattern(symptom: s, lead: sorted[sorted.count / 2], cycles: list.count)
+        }.sorted { ($0.cycles, $0.lead) > ($1.cycles, $1.lead) }
+
+        // Deviations: only from the last 6 months, and not while a factor explains them.
+        guard log.factor == nil else { return }
+        let from = cal.date(byAdding: .day, value: -182, to: today)!
+        let recent = starts.filter { $0 >= from }
+        var lengths: [Int] = []
+        for (a, b) in zip(starts, starts.dropFirst()) where b >= from {
+            let d = dayDiff(a, b)
+            if (10...120).contains(d) { lengths.append(d) }
+        }
+        if lengths.count >= 3, let lo = lengths.min(), let hi = lengths.max(), hi - lo >= 17 { deviations.append(.irregular) }
+        if let first = starts.first, first <= from, recent.count <= 2 { deviations.append(.infrequent) }
+        let long = log.periods.filter { p in
+            guard let end = p.end, cal.startOfDay(for: p.start) >= from else { return false }
+            return dayDiff(cal.startOfDay(for: p.start), cal.startOfDay(for: end)) + 1 >= 10
+        }
+        if long.count >= 2 { deviations.append(.prolonged) }
+        let inPeriod: (Date) -> Bool = { d in
+            log.periods.contains { cal.startOfDay(for: $0.start) <= d && d <= cal.startOfDay(for: $0.end ?? now) }
+        }
+        let spottingCycles = Set(days.filter { $0.flow == .spotting && $0.date >= from && !inPeriod($0.date) }
+            .map { d in starts.last(where: { $0 <= d.date }) ?? .distantPast })
+        if spottingCycles.count >= 2 { deviations.append(.spotting) }
+    }
+
+    /// Days before the next predicted period when the usual symptoms tend to start.
+    func pmsWindow(before next: Date) -> (from: Date, to: Date)? {
+        guard let lead = pms.map(\.lead).max() else { return nil }
+        let cal = TurkeyCalendar.cal
+        return (cal.date(byAdding: .day, value: -lead, to: next)!, cal.date(byAdding: .day, value: -1, to: next)!)
+    }
 }
 
 struct CyclePrediction {

@@ -27,6 +27,17 @@ def call(method, path, body=None):
         raise
 
 
+def ensure_capability(bundle_id, capability):
+    """Turns on a capability (such as HealthKit) for an App ID, so new profiles carry it."""
+    have = call("GET", f"/bundleIds/{bundle_id}/bundleIdCapabilities")["data"]
+    if any(c["attributes"]["capabilityType"] == capability for c in have):
+        return
+    call("POST", "/bundleIdCapabilities", {"data": {"type": "bundleIdCapabilities",
+        "attributes": {"capabilityType": capability},
+        "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle_id}}}}})
+    print(f"Yetki açıldı: {capability}")
+
+
 def setup(csr_path, base):
     csr = open(csr_path).read()
     csr = "".join(l for l in csr.splitlines() if "-----" not in l)
@@ -42,6 +53,8 @@ def setup(csr_path, base):
     for ident in [base, base + ".widgets", base + ".share"]:
         found = call("GET", f"/bundleIds?filter[identifier]={ident}&limit=200")["data"]
         bid = next(b["id"] for b in found if b["attributes"]["identifier"] == ident)
+        if ident == base:
+            ensure_capability(bid, "HEALTHKIT")
         name = f"ci {ident} {int(time.time())}"
         prof = call("POST", "/profiles", {"data": {"type": "profiles", "attributes": {
             "name": name, "profileType": "IOS_APP_STORE"}, "relationships": {

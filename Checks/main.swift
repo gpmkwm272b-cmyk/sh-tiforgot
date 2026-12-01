@@ -175,3 +175,39 @@ irr.periods.append(CycleLog.Period(start: calendar.date(byAdding: .day, value: d
 let ip = CyclePrediction(irr, now: calendar.date(byAdding: .day, value: dayOffset + 5, to: jan1)!)
 precondition(!ip.regular && ip.window >= 3 && ip.confidence != "Yüksek", "irregular \(ip.spread) \(ip.window)")
 print("Döngü tahmini doğrulandı.")
+
+// Day logs, PMS patterns and deviations.
+let c0 = calendar.date(from: DateComponents(year: 2027, month: 1, day: 1))!
+func cd(_ n: Int) -> Date { calendar.date(byAdding: .day, value: n, to: c0)! }
+var dayLog = CycleLog()
+dayLog.setDay(.init(date: cd(0), flow: .medium), now: cd(40))
+dayLog.setDay(.init(date: cd(1), flow: .heavy), now: cd(40))
+dayLog.setDay(.init(date: cd(2), flow: .light), now: cd(40))
+dayLog.setDay(.init(date: cd(10), flow: .spotting), now: cd(40))
+precondition(dayLog.periods.count == 1 && dayLog.periods[0].start == cd(0) && dayLog.periods[0].end == cd(2), "days→period \(dayLog.periods)")
+precondition(dayLog.day(cd(1))?.flow == .heavy && dayLog.days?.count == 4)
+dayLog.setDay(.init(date: cd(10)), now: cd(40))
+precondition(dayLog.days?.count == 3, "empty entry removes the day")
+
+var pmsLog = CycleLog()
+pmsLog.periods = [0, 28, 56].map { CycleLog.Period(start: cd($0), end: cd($0 + 4)) }
+pmsLog.days = [CycleLog.DayLog(date: cd(26), symptoms: [.headache]), CycleLog.DayLog(date: cd(54), symptoms: [.headache, .acne])]
+let pmsFound = CycleInsights(pmsLog, now: cd(60))
+precondition(pmsFound.pms.map(\.symptom) == [.headache] && pmsFound.pms[0].lead == 2 && pmsFound.pms[0].cycles == 2, "pms \(pmsFound.pms)")
+precondition(pmsFound.deviations.isEmpty, "regular log has no deviations \(pmsFound.deviations)")
+precondition(pmsFound.pmsWindow(before: cd(84))?.from == cd(82))
+
+var longLog = CycleLog()
+longLog.periods = [CycleLog.Period(start: cd(0), end: cd(10)), CycleLog.Period(start: cd(30), end: cd(40))]
+precondition(CycleInsights(longLog, now: cd(45)).deviations == [.prolonged])
+longLog.factor = .hormonal
+precondition(CycleInsights(longLog, now: cd(45)).deviations.isEmpty && !longLog.showsFertility && longLog.predictsPeriods)
+var irregularLog = CycleLog()
+irregularLog.periods = [0, 20, 60, 80].map { CycleLog.Period(start: cd($0), end: cd($0 + 4)) }
+precondition(CycleInsights(irregularLog, now: cd(85)).deviations.contains(.irregular))
+var rareLog = CycleLog()
+rareLog.periods = [0, 200].map { CycleLog.Period(start: cd($0), end: cd($0 + 4)) }
+precondition(CycleInsights(rareLog, now: cd(210)).deviations.contains(.infrequent))
+let oldCycleJSON = #"{"enabled":true,"forPartner":false,"faceID":false,"periods":[]}"#
+precondition((try? JSONDecoder().decode(CycleLog.self, from: Data(oldCycleJSON.utf8)))?.enabled == true, "old cycle logs still load")
+print("Günlük kayıt, PMS örüntüleri ve sapma uyarıları doğrulandı.")
