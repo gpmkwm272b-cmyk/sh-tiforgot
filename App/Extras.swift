@@ -2074,13 +2074,17 @@ final class VaultGame {
                     if shieldPlaced < shieldTarget && x > length * Double(shieldPlaced + 1) / Double(shieldTarget + 1) {
                         shields.append(Pickup(x: ox + 30, y: y - 100)); shieldPlaced += 1
                     } else {
-                        let high = Bool.random(using: &rng)
-                        for k in 0..<3 {
-                            gems.append(Gem(x: ox + Double(k) * 34, y: y - (high ? 105 : 26),
+                        // Gems far enough apart to take one and skip the next: a wrong one on the
+                        // running line is jumped over, a wrong one up in the air is run under.
+                        let count = Int.random(in: 1...2, using: &rng)
+                        for k in 0..<count {
+                            let high = Bool.random(using: &rng)
+                            gems.append(Gem(x: ox + 30 + Double(k) * 130, y: y - (high ? 105 : 26),
                                             color: GemColor.allCases.randomElement(using: &rng)!))
                         }
+                        ox += Double(count - 1) * 130
                     }
-                    ox += 140
+                    ox += 160
                 }
             }
             x += w
@@ -2493,7 +2497,7 @@ struct VaultRunGame: View {
                 overlay
             }
             .onAppear {
-                showHelp = !helpSeen
+                showHelp = false
                 game.size = geo.size
                 game.newGame()
             }
@@ -2584,16 +2588,10 @@ struct VaultRunGame: View {
                 .background(game.gemRule.color.color.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
                 DisclosureGroup(isExpanded: $showHelp) {
                     VStack(alignment: .leading, spacing: 6) {
-                        helpRow("👆", "Ekrana dokun: zıpla")
-                        helpRow("👆👆", "Havadayken bir daha dokun: çift zıpla (daha yükseğe)")
-                        helpRow("🪳", "Hamam böceğinin üstüne zıpla, ezilir. Yandan çarparsan ölürsün")
-                        helpRow("⚠️", "Kırmızı çizgili kutular, 🪓 balta, 🐊 timsah, 🦈 köpekbalığı, 🪴 saksı öldürür")
-                        helpRow("💎", "Bölümün elmas kuralına uy: yanlış renk öldürür")
-                        helpRow("🛡️", "Kalkanı al, soruyu bil: bir çarpmaya dayanırsın")
-                        helpRow("🚩", "Kontrol noktasını geçtiysen ölünce oradan devam edersin")
-                        helpRow("🔐", "Sondaki kasaya kelimeleri istenen sırayla gir")
-                        helpRow("❤️", "Hatasız biten bölüm +1 can kazandırır")
-                        helpRow("⏸️", "Sol üstten oyunu duraklatabilirsin")
+                        helpRow("👆", "Dokun: zıpla. Havada bir daha: çift zıpla")
+                        helpRow("💎", "Doğru renk elması al, yanlışın üstünden atla")
+                        helpRow("🪳", "Engellere çarpma, böceklerin üstüne zıpla")
+                        helpRow("🔐", "Sonda kasaya kelimeleri sırayla gir")
                     }.padding(.top, 6)
                 } label: {
                     Text("Nasıl oynanır?").font(.subheadline.bold())
