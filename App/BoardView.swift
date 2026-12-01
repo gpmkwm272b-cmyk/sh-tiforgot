@@ -540,10 +540,13 @@ struct Editor: View {
             Form {
                 Section("Görev") {
                     TextField("Neyi hatırlamak istiyorsun?", text: $item.title, axis: .vertical)
-                    Toggle(isOn: Binding(get: { item.horizon == .later }, set: { item.horizon = $0 ? .later : .near })) {
-                        VStack(alignment: .leading) {
-                            Text("Bir ara")
-                            Text("Saati yok, aklımda dursun").font(.caption).foregroundStyle(.secondary)
+                    // Routines always have a time, so the "no time" switch is only for one-off tasks.
+                    if item.repeats == nil {
+                        Toggle(isOn: Binding(get: { item.horizon == .later }, set: { item.horizon = $0 ? .later : .near })) {
+                            VStack(alignment: .leading) {
+                                Text("Saati yok")
+                                Text("“Bir ara” listesinde durur, hatırlatma gelmez").font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }

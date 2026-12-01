@@ -204,7 +204,7 @@ enum Recurrence: String, Codable, CaseIterable {
         case .weekly: "Her hafta"
         case .monthly: "Her ay"
         case .yearly: "Her yıl"
-        case .everyDays: "Birkaç günde bir"
+        case .everyDays: "Ara sıra (birkaç günde bir)"
         }
     }
     func next(after date: Date, days: Int = 2) -> Date {
