@@ -116,6 +116,8 @@ struct WakeSheet: View {
     @State private var days: Set<Int> = []
     @State private var alarms = Wake.list()
     @State private var error: String?
+    /// The alarm being changed; saving replaces it.
+    @State private var editing: Wake.Entry?
     private let weekOrder = [2, 3, 4, 5, 6, 7, 1]
     private let letters = [1: "P", 2: "P", 3: "S", 4: "Ç", 5: "P", 6: "C", 7: "C"]
 
@@ -177,30 +179,46 @@ struct WakeSheet: View {
                             entry.minute = parts.minute ?? 0
                             entry.days = mode == 0 ? Array(days) : []
                             if entry.days.isEmpty { entry.date = target }
-                            do { try await Wake.schedule(entry); alarms = Wake.list(); dismiss() }
+                            do {
+                                if let editing { Wake.cancel(editing) }
+                                try await Wake.schedule(entry); alarms = Wake.list(); dismiss()
+                            }
                             catch { self.error = error.localizedDescription }
                         }
                     } label: {
-                        Label("Alarmı kur", systemImage: "alarm.fill").font(.headline).foregroundStyle(.black)
+                        Label(editing == nil ? "Alarmı kur" : "Alarmı güncelle", systemImage: "alarm.fill").font(.headline).foregroundStyle(.black)
                             .frame(maxWidth: .infinity).padding(.vertical, 6)
                     }.listRowBackground(accent)
                         .disabled(mode == 1 && hours == 0 && minutes == 0)
+                    if editing != nil {
+                        Button("Düzenlemeyi bırak") { editing = nil; days = [] }.font(.footnote)
+                    }
                     if let error { Text(error).foregroundStyle(.red).font(.footnote) }
                 }
                 if !alarms.isEmpty {
-                    Section("Kurulu alarmlar") {
+                    Section {
                         ForEach(alarms) { entry in
                             HStack {
-                                VStack(alignment: .leading) {
-                                    Text(String(format: "%02d.%02d", entry.hour, entry.minute)).font(.title2.bold().monospacedDigit())
-                                    Text(entry.summary).font(.caption).foregroundStyle(.secondary)
-                                }
+                                Button {
+                                    // Load the alarm into the form above to change it.
+                                    editing = entry
+                                    mode = 0
+                                    time = Calendar.current.date(bySettingHour: entry.hour, minute: entry.minute, second: 0, of: .now) ?? time
+                                    days = Set(entry.days)
+                                } label: {
+                                    VStack(alignment: .leading) {
+                                        Text(String(format: "%02d.%02d", entry.hour, entry.minute)).font(.title2.bold().monospacedDigit())
+                                        Text(entry.summary + (editing?.id == entry.id ? " · düzenleniyor" : "")).font(.caption).foregroundStyle(.secondary)
+                                    }.foregroundStyle(.primary)
+                                }.buttonStyle(.borderless)
                                 Spacer()
-                                Button("Sil", role: .destructive) { Wake.cancel(entry); alarms = Wake.list() }
-                                    .buttonStyle(.borderless)
+                                Button("Sil", role: .destructive) {
+                                    Wake.cancel(entry); alarms = Wake.list()
+                                    if editing?.id == entry.id { editing = nil }
+                                }.buttonStyle(.borderless)
                             }
                         }
-                    }
+                    } header: { Text("Kurulu alarmlar") } footer: { Text("Değiştirmek için alarma dokun.") }
                 }
             }
             .navigationTitle("Beni uyandır").navigationBarTitleDisplayMode(.inline)
@@ -3119,6 +3137,7 @@ struct CycleScreen: View {
     @State private var month = Date.now
     @State private var startDate = Date.now
     @State private var asking = false
+    @State private var editingPeriod: CycleLog.Period?
     private let cal = TurkeyCalendar.cal
 
     private var prediction: CyclePrediction { CyclePrediction(log) }
@@ -3203,13 +3222,15 @@ struct CycleScreen: View {
 
             Section("Geçmiş") {
                 ForEach(log.periods.reversed()) { per in
-                    HStack {
-                        Text(per.start, format: .dateTime.day().month(.wide).year())
-                        Spacer()
-                        if let end = per.end {
-                            Text("\((cal.dateComponents([.day], from: cal.startOfDay(for: per.start), to: cal.startOfDay(for: end)).day ?? 0) + 1) gün")
-                                .foregroundStyle(.secondary)
-                        } else { Text("devam ediyor").foregroundStyle(.pink) }
+                    Button { editingPeriod = per } label: {
+                        HStack {
+                            Text(per.start, format: .dateTime.day().month(.wide).year())
+                            Spacer()
+                            if let end = per.end {
+                                Text("\((cal.dateComponents([.day], from: cal.startOfDay(for: per.start), to: cal.startOfDay(for: end)).day ?? 0) + 1) gün")
+                                    .foregroundStyle(.secondary)
+                            } else { Text("devam ediyor").foregroundStyle(.pink) }
+                        }.foregroundStyle(.primary)
                     }
                 }
                 .onDelete { offsets in
@@ -3218,6 +3239,16 @@ struct CycleScreen: View {
                     save()
                 }
                 if log.periods.isEmpty { Text("Henüz kayıt yok.").foregroundStyle(.secondary) }
+            }
+            .sheet(item: $editingPeriod) { per in
+                PeriodEditor(period: per) { edited in
+                    if let i = log.periods.firstIndex(where: { $0.id == edited.id }) { log.periods[i] = edited }
+                    log.periods.sort { $0.start < $1.start }
+                    save()
+                } delete: {
+                    log.periods.removeAll { $0.id == per.id }
+                    save()
+                }
             }
 
             Section {
@@ -3281,6 +3312,49 @@ struct CycleScreen: View {
     private func save() {
         try? CycleStore.write(log)
         board.refresh()
+    }
+}
+
+/// Changes the dates of one logged period.
+struct PeriodEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var period: CycleLog.Period
+    @State private var ended: Bool
+    @State private var end: Date
+    let save: (CycleLog.Period) -> Void
+    let delete: () -> Void
+
+    init(period: CycleLog.Period, save: @escaping (CycleLog.Period) -> Void, delete: @escaping () -> Void) {
+        _period = State(initialValue: period)
+        _ended = State(initialValue: period.end != nil)
+        _end = State(initialValue: period.end ?? .now)
+        self.save = save
+        self.delete = delete
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                DatePicker("Başladı", selection: $period.start, in: ...Date.now, displayedComponents: .date)
+                Toggle("Bitti", isOn: $ended)
+                if ended {
+                    DatePicker("Bitti", selection: $end, in: period.start...max(period.start, .now), displayedComponents: .date)
+                }
+                Section {
+                    Button("Kaydı sil", role: .destructive) { delete(); dismiss() }
+                }
+            }
+            .navigationTitle("Regl kaydı").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Kaydet") {
+                        period.end = ended ? max(end, period.start) : nil
+                        save(period); dismiss()
+                    }
+                }
+            }
+        }
     }
 }
 

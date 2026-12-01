@@ -304,6 +304,11 @@ struct BoardView: View {
     // A recognised time saves straight away; otherwise the editor opens to pick one.
     func openQuick() {
         let parsed = QuickParse(quickTitle.trimmingCharacters(in: .whitespacesAndNewlines))
+        // "alarm" with no time opens the alarm screen instead of an empty task.
+        if parsed.isAlarm && parsed.date == nil {
+            quickTitle = ""; quickFocused = false; showWake = true
+            return
+        }
         // "yarın 7 alarm" sets a wake-up alarm instead of a task.
         if parsed.isAlarm, let date = parsed.date {
             quickTitle = ""; quickFocused = false
@@ -463,7 +468,7 @@ struct BoardView: View {
                                             icon: { Image(systemName: item.meeting == true ? "video" : "clock") }
                                     }
                                     if let rule = item.repeatTitle { Label(rule, systemImage: "repeat") }
-                                    if item.important { Label("\(item.minutes) dk", systemImage: "bell.fill").foregroundStyle(accent) }
+                                    if item.important { Label(Reminder.everyText(item.minutes), systemImage: "bell.fill").foregroundStyle(accent) }
                                 }.font(.caption).foregroundStyle(.secondary)
                             }.frame(maxWidth: .infinity, alignment: .leading)
                         }.buttonStyle(.plain)
@@ -639,6 +644,7 @@ struct Editor: View {
                         Text((item.times ?? []).isEmpty ? "Günde birden fazla kez mi? Saat ekle; her saat için ayrı hatırlatırım." : "Her saat için ayrı hatırlatırım. Adımlar bildirimde görünür.")
                     }
                 }
+                if item.place == nil {
                 Section {
                     Toggle(isOn: Binding(get: { item.pinned ?? false }, set: { item.pinned = $0 })) {
                         Label("Bildirim merkezinde sabit tut", systemImage: "pin.fill")
@@ -646,12 +652,13 @@ struct Editor: View {
                 } footer: {
                     if item.pinned == true { Text("Günü gelince kilit ekranında ve bildirim merkezinde sabit durur, Yapıldı diyene kadar kalkmaz.") }
                 }
+                }
                 if item.place == nil {
                     Section {
                         Toggle("Önemli: yapılana kadar tekrar hatırlat", isOn: $item.important)
                         if item.important {
                             Picker("Ne sıklıkla", selection: $item.minutes) {
-                                ForEach([5, 15, 30, 60, 120, 1440], id: \.self) { Text("\($0) dakikada bir").tag($0) }
+                                ForEach([5, 15, 30, 60, 120, 1440], id: \.self) { Text(Reminder.everyText($0)).tag($0) }
                             }
                         }
                     } header: { Text("Hatırlatma") } footer: {

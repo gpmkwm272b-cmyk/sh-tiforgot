@@ -225,6 +225,16 @@ enum Recurrence: String, Codable, CaseIterable {
 
 extension Reminder {
     /// Moves a repeating task to its next occurrence after `now`, keeping its offsets.
+    /// "30 dakikada bir", "Saatte bir", "Günde bir" for the important-reminder interval.
+    static func everyText(_ minutes: Int) -> String {
+        switch minutes {
+        case 60: "Saatte bir"
+        case 1440: "Günde bir"
+        case let m where m % 60 == 0: "\(m / 60) saatte bir"
+        default: "\(minutes) dakikada bir"
+        }
+    }
+
     func advanced(after now: Date) -> Reminder? {
         guard let rule = repeats else { return nil }
         var event = eventTime

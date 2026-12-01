@@ -16,6 +16,9 @@ struct MeetingForm: View {
     @State private var imageData: Data?
     @State private var loading = false
     @State private var saving = false
+    @State private var deleting = false
+    /// True when this meeting is already saved (opened from a list), so it can be deleted.
+    private var exists: Bool { (try? Archive.read())?.contains { $0.id == item.id } ?? false }
     @State private var error: String?
     @State private var savedNotice: String?
     @State private var readNote: String?
@@ -177,10 +180,10 @@ struct MeetingForm: View {
                     if needsStartAlert {
                         Text("Ön uyarı zamanı geçti. İlk uyarı toplantı saatinde gelecek.").font(.footnote)
                     }
-                    Toggle("Önemli görev", isOn: $item.important)
+                    Toggle("Önemli: yapılana kadar tekrar hatırlat", isOn: $item.important)
                     if item.important {
-                        Picker("Tekrar aralığı", selection: $item.minutes) {
-                            ForEach([5, 15, 30, 60, 120, 1440], id: \.self) { Text("\($0) dakika").tag($0) }
+                        Picker("Ne sıklıkla", selection: $item.minutes) {
+                            ForEach([5, 15, 30, 60, 120, 1440], id: \.self) { Text(Reminder.everyText($0)).tag($0) }
                         }
                     }
                     Toggle("Bitiş zamanı belirle", isOn: $finite)
@@ -191,8 +194,22 @@ struct MeetingForm: View {
                     Text("Yapıldı dedikten sonra 15 saniye içinde geri alabilirsin. Ardından toplantı fotoğrafı temizlenir.").font(.footnote)
                 }
                 if let error { Text(error).foregroundStyle(.red) }
+                if exists {
+                    Section {
+                        Button("Toplantıyı sil", role: .destructive) { deleting = true }
+                    }
+                }
             }
-            .navigationTitle("Toplantı ekle").navigationBarTitleDisplayMode(.inline)
+            .confirmationDialog("Bu toplantı silinsin mi?", isPresented: $deleting, titleVisibility: .visible) {
+                Button("Sil", role: .destructive) {
+                    do {
+                        try Archive.change { all in all.removeAll { $0.id == item.id }; return nil }
+                        WidgetCenter.shared.reloadAllTimelines()
+                        finish()
+                    } catch { self.error = "Silinemedi. " + error.localizedDescription }
+                }
+            }
+            .navigationTitle(exists ? "Toplantı" : "Toplantı ekle").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Vazgeç", action: cancel).disabled(saving) }
                 ToolbarItem(placement: .confirmationAction) {
