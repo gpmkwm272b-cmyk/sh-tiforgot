@@ -172,14 +172,18 @@ final class Board: ObservableObject {
         } catch { message = "Canlı kart başlatılamadı. " + error.localizedDescription }
     }
 
-    /// A pinned task belongs in Notification Center from the start of its day (or 8 hours ahead,
-    /// for early-morning ones) until it is done. iOS lets the app start a card only while it is
+    /// A pinned task belongs in Notification Center from the start of its day (or up to a day
+    /// ahead, until it is done for today) until it is done. iOS lets the app start a card only while it is
     /// open and ends a card after about 8 hours, so every launch puts back what is missing.
     private func pinnedNow(_ item: Reminder, at now: Date) -> Bool {
         guard item.pinned == true, !item.done, (item.end ?? .distantFuture) > now,
               item.place == nil, item.horizon == .near else { return false }
         let cal = TurkeyCalendar.cal
-        return cal.startOfDay(for: item.start) <= cal.startOfDay(for: now) || item.start.timeIntervalSince(now) < 8 * 3600
+        if cal.startOfDay(for: item.start) <= cal.startOfDay(for: now) { return true }
+        // A routine just added after today's time (or not yet done today) is pinned right away,
+        // showing its next time; one already done today waits for its own day.
+        let doneToday = item.doneLog?.last.map { cal.isDate($0, inSameDayAs: now) } ?? false
+        return !doneToday && item.start.timeIntervalSince(now) < 24 * 3600
     }
 
     private func syncCards() async {
