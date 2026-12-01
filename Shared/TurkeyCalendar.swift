@@ -11,6 +11,15 @@ struct AnnualDay: Codable, Identifiable, Equatable {
 struct CalendarPreferences: Codable, Equatable {
     var annual: [AnnualDay] = []
     var overrides: [String: Bool] = [:]
+    /// When routines without a set time start each day (minutes after midnight; nil = midnight).
+    var dayStart: Int?
+}
+
+extension Reminder {
+    /// When an all-day routine is due on its day: the user's day start (midnight by default).
+    func allDayStart(_ prefs: CalendarPreferences) -> Date {
+        TurkeyCalendar.cal.startOfDay(for: start).addingTimeInterval(Double((prefs.dayStart ?? 0) * 60))
+    }
 }
 
 struct CalendarDay: Identifiable {

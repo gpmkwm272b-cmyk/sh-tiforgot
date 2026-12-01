@@ -7,6 +7,8 @@ struct TaskCard: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         var title: String
         var start: Date
+        /// No set time: the card says "Bugün" instead of a clock time.
+        var allDay: Bool?
     }
     var id: UUID
 }

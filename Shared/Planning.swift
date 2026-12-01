@@ -27,6 +27,9 @@ struct Reminder: Identifiable, Codable, Equatable {
     var times: [Int]?
     var steps: String?
     var doneLog: [Date]?
+    /// A routine without a set time: it sits pinned all day and sends no timed reminder
+    /// (unless marked important, which nags from 09.00).
+    var allDay: Bool?
 
     /// Days in the last week on which this routine was done at least once.
     func doneDays(lastDays: Int = 7, now: Date = .now) -> Int {
@@ -161,7 +164,8 @@ struct AlertPlan {
     static func make(_ items: [Reminder], now: Date, capacity: Int = 64) -> AlertPlan {
         var result = AlertPlan()
         var first: [Event] = []
-        for item in items where !item.done && item.place == nil && (item.end ?? .distantFuture) > now {
+        for item in items where !item.done && item.place == nil && (item.end ?? .distantFuture) > now
+            && !(item.allDay == true && !item.important) {
             let anchor = item.alertTime
             var next = anchor
             var repeating = false
@@ -254,7 +258,9 @@ extension Reminder {
             guard let found else { return nil }
             event = found
         } else {
-            repeat { event = rule.next(after: event, days: repeatDays ?? 2) } while event <= now
+            // An all-day routine missed yesterday is due today (from midnight), not tomorrow.
+            let dayStart = TurkeyCalendar.cal.startOfDay(for: now)
+            repeat { event = rule.next(after: event, days: repeatDays ?? 2) } while allDay == true ? event < dayStart : event <= now
         }
         let delta = event.timeIntervalSince(eventTime)
         var copy = self

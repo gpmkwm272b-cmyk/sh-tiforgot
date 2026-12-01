@@ -211,3 +211,18 @@ precondition(CycleInsights(rareLog, now: cd(210)).deviations.contains(.infrequen
 let oldCycleJSON = #"{"enabled":true,"forPartner":false,"faceID":false,"periods":[]}"#
 precondition((try? JSONDecoder().decode(CycleLog.self, from: Data(oldCycleJSON.utf8)))?.enabled == true, "old cycle logs still load")
 print("Günlük kayıt, PMS örüntüleri ve sapma uyarıları doğrulandı.")
+
+// Untimed routines: pinned all day, no timed alert unless important; a missed day moves to today.
+var vitamin = Reminder(); vitamin.title = "Vitamin"; vitamin.repeats = .daily; vitamin.allDay = true; vitamin.pinned = true
+vitamin.start = calendar.startOfDay(for: base)
+precondition(AlertPlan.make([vitamin], now: base).events.isEmpty, "untimed routine sends no alert")
+vitamin.important = true; vitamin.minutes = 30
+vitamin.alertAt = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: vitamin.start)
+precondition(!AlertPlan.make([vitamin], now: base).events.isEmpty, "important untimed routine nags")
+vitamin.important = false
+var lateVitamin = vitamin; lateVitamin.start = calendar.date(byAdding: .day, value: -1, to: vitamin.start)!
+precondition(lateVitamin.advanced(after: base)?.start == vitamin.start, "missed untimed routine is due today")
+precondition(vitamin.advanced(after: base)?.start == calendar.date(byAdding: .day, value: 1, to: vitamin.start), "done today moves to tomorrow")
+var prefs8 = CalendarPreferences(); prefs8.dayStart = 8 * 60
+precondition(calendar.component(.hour, from: vitamin.allDayStart(prefs8)) == 8)
+print("Saatsiz rutinler doğrulandı.")

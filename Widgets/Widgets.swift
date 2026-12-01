@@ -136,7 +136,7 @@ struct LiveCard: Widget {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(context.isStale ? "Süresi doldu" : context.state.title)
                         .font(.headline).foregroundStyle(.white).lineLimit(2)
-                    if !context.isStale { when(context.state.start).font(.subheadline).foregroundStyle(.white.opacity(0.65)) }
+                    if !context.isStale { when(context.state.start, allDay: context.state.allDay == true).font(.subheadline).foregroundStyle(.white.opacity(0.65)) }
                 }
                 Spacer(minLength: 4)
                 if !context.isStale {
@@ -163,7 +163,7 @@ struct LiveCard: Widget {
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing: 2) {
                         Text(context.isStale ? "Süresi doldu" : context.state.title).font(.headline).lineLimit(1)
-                        if !context.isStale { when(context.state.start).font(.caption).foregroundStyle(.secondary) }
+                        if !context.isStale { when(context.state.start, allDay: context.state.allDay == true).font(.caption).foregroundStyle(.secondary) }
                     }
                 }
             } compactLeading: {
@@ -185,8 +185,10 @@ struct LiveCard: Widget {
     }
 
     /// "18.00 · 25 dk" style line: a live countdown before the time, the time itself afterwards.
-    @ViewBuilder private func when(_ start: Date) -> some View {
-        if start > .now {
+    @ViewBuilder private func when(_ start: Date, allDay: Bool = false) -> some View {
+        if allDay {
+            HStack(spacing: 4) { Image(systemName: "sun.max"); Text(start > .now ? "Yarın" : "Bugün") }
+        } else if start > .now {
             HStack(spacing: 4) {
                 Text(start, style: .time)
                 Text("·")

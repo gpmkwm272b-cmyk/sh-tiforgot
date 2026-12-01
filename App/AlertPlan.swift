@@ -286,10 +286,37 @@ extension AlertPlan {
                 (($0.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() ?? .distantFuture) <
                 (($1.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() ?? .distantFuture)
             }
+            // At the start of each day a quiet notification lists that day's untimed routines, so
+            // they sit in Notification Center even before the app is opened (iOS lets only an open
+            // app pin its cards; opening the app turns each one into its own pinned card).
+            let routineRequests: [UNNotificationRequest] = {
+                let cal = TurkeyCalendar.cal
+                var out: [UNNotificationRequest] = []
+                for offset in 0...1 {
+                    let day = cal.date(byAdding: .day, value: offset, to: cal.startOfDay(for: now))!
+                    let at = day.addingTimeInterval(Double((preferences.dayStart ?? 0) * 60))
+                    guard at > now else { continue }
+                    let titles = items.filter {
+                        $0.allDay == true && $0.pinned == true && !$0.done && $0.repeats != nil
+                            && cal.startOfDay(for: $0.start) <= day && ($0.end ?? .distantFuture) > at
+                    }.map(\.title).sorted()
+                    guard !titles.isEmpty else { continue }
+                    let content = UNMutableNotificationContent()
+                    content.title = "☀️ Günün rutinleri"
+                    content.body = titles.joined(separator: " · ")
+                    content.interruptionLevel = .passive
+                    content.threadIdentifier = "routines"
+                    var when = cal.dateComponents([.year, .month, .day, .hour, .minute], from: at)
+                    when.timeZone = cal.timeZone
+                    out.append(UNNotificationRequest(identifier: "routines|\(Int(at.timeIntervalSince1970))|" + titles.joined(separator: "|"),
+                                                     content: content, trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false)))
+                }
+                return out
+            }()
             let places = Array(placesAll.prefix(10))
             let noteNotices = Array(noteNoticesAll.prefix(6))
             let deadlineRequests = Array(deadlineSoonest.prefix(8))
-            let extrasCount = places.count + noteNotices.count + deadlineRequests.count + cycleRequests.count + (parkRequest == nil ? 0 : 1)
+            let extrasCount = places.count + noteNotices.count + deadlineRequests.count + cycleRequests.count + routineRequests.count + (parkRequest == nil ? 0 : 1)
             let budget = max(16, 64 - extrasCount)
             let taskPlan = make(items, now: now, capacity: budget)
             var seen: Set<UUID> = []
@@ -318,7 +345,7 @@ extension AlertPlan {
                 wanted.append(contentsOf: noteNotices.map(\.key))
                 if let parkRequest { wanted.append(parkRequest.identifier) }
                 wanted.append(contentsOf: deadlineRequests.map(\.identifier))
-                wanted.append(contentsOf: cycleRequests.map(\.identifier))
+                wanted.append(contentsOf: (cycleRequests + routineRequests).map(\.identifier))
             }
             let desired = Set(wanted)
             center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { !desired.contains($0) })
@@ -330,7 +357,7 @@ extension AlertPlan {
                 }
                 if let parkRequest, !installed.contains(parkRequest.identifier) { try? await center.add(parkRequest) }
                 for request in deadlineRequests where !installed.contains(request.identifier) { try? await center.add(request) }
-                for request in cycleRequests where !installed.contains(request.identifier) { try? await center.add(request) }
+                for request in cycleRequests + routineRequests where !installed.contains(request.identifier) { try? await center.add(request) }
                 for notice in noteNotices where !installed.contains(notice.key) {
                     do { try await center.add(notice.request()) } catch { failed.append(notice.note.title) }
                 }

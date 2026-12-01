@@ -309,6 +309,21 @@ struct SettingsSheet: View {
         NavigationStack {
             Form {
                 Section {
+                    Toggle("Gece yarısı başlasın", isOn: Binding(get: { (board.calendarPrefs.dayStart ?? 0) == 0 },
+                                                               set: { midnight in board.changeCalendar { $0.dayStart = midnight ? nil : 8 * 60 } }))
+                    if (board.calendarPrefs.dayStart ?? 0) != 0 {
+                        DatePicker("Başlangıç saati", selection: Binding(
+                            get: { TurkeyCalendar.cal.startOfDay(for: .now).addingTimeInterval(Double((board.calendarPrefs.dayStart ?? 0) * 60)) },
+                            set: { date in
+                                let parts = TurkeyCalendar.cal.dateComponents([.hour, .minute], from: date)
+                                let minutes = (parts.hour ?? 8) * 60 + (parts.minute ?? 0)
+                                board.changeCalendar { $0.dayStart = minutes == 0 ? nil : minutes }
+                            }), displayedComponents: .hourAndMinute)
+                    }
+                } header: { Text("Rutinlerin günü") } footer: {
+                    Text("Saatsiz rutinler her gün bu saatte bildirim merkezine gelir ve Yapıldı diyene kadar durur. iOS kartları ancak uygulama açıkken koymaya izin verdiği için o saatte sessiz bir “Günün rutinleri” bildirimi düşer; uygulamayı açınca her biri sabit karta dönüşür.")
+                }
+                Section {
                     Button {
                         do { document = try BackupDocument.current(); exporting = true }
                         catch { note = "Yedek hazırlanamadı. " + error.localizedDescription }

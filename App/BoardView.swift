@@ -93,13 +93,13 @@ struct BoardView: View {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                         tile("Liste", "list.bullet.rectangle.fill") { newNote = NoteList() }
                         tile("Rutin", "repeat") {
+                            // A routine is pinned until done; no time and no nagging unless chosen.
                             var item = Reminder()
                             item.repeats = .daily
                             item.pinned = true
-                            item.important = true
+                            item.allDay = true
                             item.minutes = 30
-                            let cal = TurkeyCalendar.cal
-                            item.start = cal.nextDate(after: .now, matching: DateComponents(hour: 18, minute: 0), matchingPolicy: .nextTime) ?? .now
+                            item.start = TurkeyCalendar.cal.startOfDay(for: .now)
                             invitation = nil; pendingPhoto = nil; edit = item
                         }
                         tile("Beni uyandır", "alarm.fill") { showWake = true }
@@ -332,11 +332,20 @@ struct BoardView: View {
         item.important = parsed.important
         item.repeats = parsed.repeats
         if parsed.repeats != nil {
-            // Routines behave like the Rutin tile: pinned and repeated until done.
+            // Routines are pinned until done; "önemli" in the text turns on the repeat reminders.
             item.kind = .other
             item.pinned = true
-            item.important = true
             item.minutes = 30
+            if parsed.date == nil {
+                // "her gün vitamin": no time given, so it stays pinned all day without a timed alert.
+                item.allDay = true
+                item.start = TurkeyCalendar.cal.startOfDay(for: .now)
+                if !item.title.isEmpty {
+                    quickTitle = ""; quickFocused = false
+                    do { try board.save(item) } catch { board.message = error.localizedDescription }
+                    return
+                }
+            }
         }
         guard !item.title.isEmpty || parsed.date == nil else { return }
         quickTitle = ""; quickFocused = false
@@ -400,7 +409,7 @@ struct BoardView: View {
                                     if let slots = item.times, slots.count > 1 {
                                         Text(slots.sorted().map { String(format: "%02d.%02d", $0 / 60, $0 % 60) }.joined(separator: " · "))
                                     } else {
-                                        Text(item.eventTime, format: .dateTime.hour().minute())
+                                        if item.allDay == true { Text("Gün boyu") } else { Text(item.eventTime, format: .dateTime.hour().minute()) }
                                     }
                                     if let rule = item.repeatTitle { Text("· " + rule) }
                                 }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -463,6 +472,8 @@ struct BoardView: View {
                                 HStack(spacing: 8) {
                                     if let place = item.place {
                                         Label((item.onLeave ?? false ? "Ayrılınca · " : "Varınca · ") + place.name, systemImage: "mappin")
+                                    } else if item.allDay == true {
+                                        Label("Gün boyu", systemImage: "sun.max")
                                     } else if item.horizon == .near {
                                         Label { Text(item.eventTime, format: .dateTime.day().month().hour().minute()) }
                                             icon: { Image(systemName: item.meeting == true ? "video" : "clock") }
@@ -552,7 +563,25 @@ struct Editor: View {
                 }
                 if item.horizon == .near && item.place == nil {
                 Section("Zaman") {
-                    DatePicker("Ne zaman", selection: $item.start)
+                    if item.repeats != nil {
+                        Toggle(isOn: Binding(get: { item.allDay != true }, set: { on in
+                            item.allDay = on ? nil : true
+                            if on {
+                                item.start = TurkeyCalendar.cal.nextDate(after: .now, matching: DateComponents(hour: 9, minute: 0), matchingPolicy: .nextTime) ?? .now
+                            } else { item.times = nil }
+                        })) {
+                            VStack(alignment: .leading) {
+                                Text("Saat belirle")
+                                Text(item.allDay == true ? "Saatsiz: gün boyu bildirim merkezinde durur, saatli hatırlatma gelmez" : "O saatte bir kez hatırlatırım")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    if item.allDay != true || item.repeats == nil {
+                        DatePicker("Ne zaman", selection: $item.start)
+                    } else {
+                        DatePicker("Başlangıç günü", selection: $item.start, displayedComponents: .date)
+                    }
                     Toggle("Bitiş zamanı belirle", isOn: $finite)
                     if finite {
                         DatePicker("Bitiş", selection: $until)
@@ -610,6 +639,7 @@ struct Editor: View {
                         Picker("Tür", selection: Binding(get: { item.kind ?? .other }, set: { item.kind = $0 })) {
                             ForEach(RoutineKind.allCases, id: \.self) { Text($0.emoji + " " + $0.title).tag($0) }
                         }
+                        if item.allDay != true {
                         let slots = (item.times ?? []).sorted()
                         if !slots.isEmpty {
                             ScrollView(.horizontal, showsIndicators: false) {
@@ -642,9 +672,11 @@ struct Editor: View {
                             } label: { Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(accent) }
                                 .buttonStyle(.plain).accessibilityLabel("Saati ekle")
                         }
+                        }
                         TextField("Adımlar (ör. Temizleyici → Serum → Nemlendirici)", text: Binding(get: { item.steps ?? "" }, set: { item.steps = $0.isEmpty ? nil : $0 }), axis: .vertical)
                     } header: { Text("Rutin") } footer: {
-                        Text((item.times ?? []).isEmpty ? "Günde birden fazla kez mi? Saat ekle; her saat için ayrı hatırlatırım." : "Her saat için ayrı hatırlatırım. Adımlar bildirimde görünür.")
+                        Text(item.allDay == true ? "Günde birkaç kez mi? Yukarıdan saat belirle, sonra saat ekle."
+                             : (item.times ?? []).isEmpty ? "Günde birden fazla kez mi? Saat ekle; her saat için ayrı hatırlatırım." : "Her saat için ayrı hatırlatırım. Adımlar bildirimde görünür.")
                     }
                 }
                 if item.place == nil {
@@ -665,7 +697,9 @@ struct Editor: View {
                             }
                         }
                     } header: { Text("Hatırlatma") } footer: {
-                        Text(item.important ? "Saati gelince hatırlatır, Yapıldı diyene kadar bu aralıkla tekrarlar." : "Saati gelince bir kez hatırlatır.")
+                        Text(item.allDay == true && item.repeats != nil
+                             ? (item.important ? "Sabah 09.00’dan itibaren Yapıldı diyene kadar bu aralıkla hatırlatır." : "Saatli hatırlatma gelmez; bildirim merkezinde sabit durur.")
+                             : (item.important ? "Saati gelince hatırlatır, Yapıldı diyene kadar bu aralıkla tekrarlar." : "Saati gelince bir kez hatırlatır."))
                     }
                 }
                 }
@@ -691,6 +725,14 @@ struct Editor: View {
                         item.end = finite ? until : nil
                         if item.horizon == .later { item.start = .now; item.end = nil; item.repeats = nil; item.important = false; item.pinned = nil }
                         if item.place != nil { item.start = min(item.start, .now); item.alertAt = nil }
+                        if item.repeats == nil { item.allDay = nil }
+                        if item.allDay == true {
+                            // Pinned from the start of its day; an important one nags from 09.00.
+                            let cal = TurkeyCalendar.cal
+                            item.start = cal.startOfDay(for: item.start)
+                            item.times = nil
+                            item.alertAt = item.important ? cal.date(bySettingHour: 9, minute: 0, second: 0, of: item.start) : nil
+                        }
                         if let slots = item.times?.sorted(), !slots.isEmpty, item.repeats != nil {
                             let cal = TurkeyCalendar.cal
                             let today = cal.startOfDay(for: .now)

@@ -167,7 +167,7 @@ final class Board: ObservableObject {
             if card.attributes.id == item.id { return }
         }
         do {
-            let content = ActivityContent(state: TaskCard.ContentState(title: item.title, start: item.eventTime), staleDate: item.end)
+            let content = ActivityContent(state: TaskCard.ContentState(title: item.title, start: item.eventTime, allDay: item.allDay), staleDate: item.end)
             _ = try Activity.request(attributes: TaskCard(id: item.id), content: content, pushType: nil)
         } catch { message = "Canlı kart başlatılamadı. " + error.localizedDescription }
     }
@@ -179,6 +179,8 @@ final class Board: ObservableObject {
         guard item.pinned == true, !item.done, (item.end ?? .distantFuture) > now,
               item.place == nil, item.horizon == .near else { return false }
         let cal = TurkeyCalendar.cal
+        // Untimed routines wait for the chosen start of the day (midnight unless set in Settings).
+        if item.allDay == true { return item.allDayStart(calendarPrefs) <= now }
         if cal.startOfDay(for: item.start) <= cal.startOfDay(for: now) { return true }
         // A routine just added after today's time (or not yet done today) is pinned right away,
         // showing its next time; one already done today waits for its own day.
@@ -197,7 +199,7 @@ final class Board: ObservableObject {
         if ActivityAuthorizationInfo().areActivitiesEnabled {
             let shown = Set(Activity<TaskCard>.activities.filter { $0.activityState == .active }.map(\.attributes.id))
             for item in items.filter({ pinnedNow($0, at: now) && !shown.contains($0.id) }).sorted(by: { $0.eventTime < $1.eventTime }) {
-                let content = ActivityContent(state: TaskCard.ContentState(title: item.title, start: item.eventTime), staleDate: item.end)
+                let content = ActivityContent(state: TaskCard.ContentState(title: item.title, start: item.eventTime, allDay: item.allDay), staleDate: item.end)
                 _ = try? Activity.request(attributes: TaskCard(id: item.id), content: content, pushType: nil)
             }
         }
@@ -207,7 +209,7 @@ final class Board: ObservableObject {
                 continue
             }
             if let item = items.first(where: { $0.id == card.attributes.id && !$0.done && ($0.end ?? .distantFuture) > now }) {
-                let state = TaskCard.ContentState(title: item.title, start: item.eventTime)
+                let state = TaskCard.ContentState(title: item.title, start: item.eventTime, allDay: item.allDay)
                 if card.content.state != state || card.content.staleDate != item.end {
                     await card.update(ActivityContent(state: state, staleDate: item.end))
                 }
