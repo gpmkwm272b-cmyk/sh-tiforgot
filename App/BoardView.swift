@@ -415,6 +415,10 @@ struct BoardView: View {
                     }
                     // A tap opens it; a swipe only reveals Düzenle/Sil (a Button would fire on swipe too).
                     .onTapGesture { invitation = nil; edit = item }
+                    .contextMenu {
+                        Button { invitation = nil; edit = item } label: { Label("Düzenle", systemImage: "pencil") }
+                        Button(role: .destructive) { withAnimation { board.erase([item.id]) } } label: { Label("Rutini sil", systemImage: "trash") }
+                    }
                     .swipeToReveal(edit: { invitation = nil; edit = item }, delete: { withAnimation { board.erase([item.id]) } })
                     if index < routines.count - 1 { Divider().padding(.leading, 68) }
                 }
@@ -478,13 +482,22 @@ struct BoardView: View {
                     if let url = item.link {
                         Link(destination: url) { Label("Toplantıya katıl", systemImage: "video") }.font(.subheadline.bold())
                     }
-                    if !item.done && (item.end ?? .distantFuture) > tick {
+                    if item.pinned == true {
+                        Label("Bildirim merkezinde sabit", systemImage: "pin.fill")
+                            .font(.footnote.bold()).foregroundStyle(.secondary).padding(.leading, 8)
+                    } else if !item.done && (item.end ?? .distantFuture) > tick {
                         Button { Task { await board.showCard(item) } } label: {
                             Label("Bildirim merkezine sabitle", systemImage: "pin.fill")
                         }.font(.footnote.bold()).padding(.leading, 8)
                     }
                 }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+                    .contextMenu {
+                        Button { invitation = nil; edit = item } label: { Label("Düzenle", systemImage: "pencil") }
+                        Button(role: .destructive) { withAnimation { board.erase([item.id]) } } label: {
+                            Label(item.repeats != nil ? "Rutini sil" : "Görevi sil", systemImage: "trash")
+                        }
+                    }
             }
         }
     }
@@ -562,6 +575,10 @@ struct Editor: View {
                     Picker("Tekrarla", selection: $item.repeats) {
                         Text("Tekrarlama").tag(Recurrence?.none)
                         ForEach(Recurrence.allCases, id: \.self) { Text($0.title).tag(Recurrence?.some($0)) }
+                    }
+                    // A task that becomes a routine is pinned to Notification Center unless turned off.
+                    .onChange(of: item.repeats) { old, new in
+                        if old == nil, new != nil, item.pinned == nil { item.pinned = true }
                     }
                     if item.repeats == .everyDays {
                         Stepper(value: Binding(get: { item.repeatDays ?? 2 }, set: { item.repeatDays = $0 }), in: 2...365) {

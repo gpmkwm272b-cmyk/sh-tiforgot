@@ -172,23 +172,33 @@ final class Board: ObservableObject {
         } catch { message = "Canlı kart başlatılamadı. " + error.localizedDescription }
     }
 
+    /// A pinned task belongs in Notification Center from the start of its day (or 8 hours ahead,
+    /// for early-morning ones) until it is done. iOS lets the app start a card only while it is
+    /// open and ends a card after about 8 hours, so every launch puts back what is missing.
+    private func pinnedNow(_ item: Reminder, at now: Date) -> Bool {
+        guard item.pinned == true, !item.done, (item.end ?? .distantFuture) > now,
+              item.place == nil, item.horizon == .near else { return false }
+        let cal = TurkeyCalendar.cal
+        return cal.startOfDay(for: item.start) <= cal.startOfDay(for: now) || item.start.timeIntervalSince(now) < 8 * 3600
+    }
+
     private func syncCards() async {
         let now = Date.now
-        // Always-pinned tasks: the card stays until the task is done, and comes back at its next time.
-        // iOS only lets the app start a card while it is open, so pinned tasks due in the next
-        // 8 hours (the longest a card may live) are pinned ahead of time, showing their time.
-        let lead: TimeInterval = 8 * 3600
+        // Cards iOS has already ended (time limit) are replaced with fresh ones.
+        for card in Activity<TaskCard>.activities where card.activityState != .active {
+            if let item = items.first(where: { $0.id == card.attributes.id }), pinnedNow(item, at: now) {
+                await card.end(nil, dismissalPolicy: .immediate)
+            }
+        }
         if ActivityAuthorizationInfo().areActivitiesEnabled {
-            let shown = Set(Activity<TaskCard>.activities.map(\.attributes.id))
-            for item in items where item.pinned == true && !item.done && (item.end ?? .distantFuture) > now
-                && item.place == nil && item.horizon == .near
-                && item.start.timeIntervalSince(now) < lead && !shown.contains(item.id) {
+            let shown = Set(Activity<TaskCard>.activities.filter { $0.activityState == .active }.map(\.attributes.id))
+            for item in items.filter({ pinnedNow($0, at: now) && !shown.contains($0.id) }).sorted(by: { $0.eventTime < $1.eventTime }) {
                 let content = ActivityContent(state: TaskCard.ContentState(title: item.title, start: item.eventTime), staleDate: item.end)
                 _ = try? Activity.request(attributes: TaskCard(id: item.id), content: content, pushType: nil)
             }
         }
-        for card in Activity<TaskCard>.activities {
-            if let item = items.first(where: { $0.id == card.attributes.id }), item.pinned == true, item.start.timeIntervalSince(now) >= lead {
+        for card in Activity<TaskCard>.activities where card.activityState == .active {
+            if let item = items.first(where: { $0.id == card.attributes.id }), item.pinned == true, !pinnedNow(item, at: now) {
                 await card.end(nil, dismissalPolicy: .immediate)
                 continue
             }
