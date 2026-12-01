@@ -6,7 +6,7 @@ workflows:
     environment:
       xcode: latest
       groups:
-        - asc   # ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID (secure variables, entered in Codemagic)
+        - envioremnt   # ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID (secure variables, entered in Codemagic)
       vars:
         APP_BASE_ID: com.gpmkwm272b.shtiforgot
     triggering:
