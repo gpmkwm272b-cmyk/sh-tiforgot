@@ -233,7 +233,7 @@ extension AlertPlan {
                     guard let at = cal.date(bySettingHour: 9, minute: 0, second: 0, of: day), at > now else { return }
                     let content = UNMutableNotificationContent()
                     // With the Face ID lock on, keep the lock screen discreet.
-                    content.title = log.faceID ? "🌸 Hatırlatma" : title
+                    content.title = log.faceID ? (log.forPartner ? "🧛 Hatırlatma" : "🌸 Hatırlatma") : title
                     content.body = log.faceID ? "Takviminde bir hatırlatma var." : body
                     content.sound = .default
                     var when = cal.dateComponents([.year, .month, .day, .hour, .minute], from: at)

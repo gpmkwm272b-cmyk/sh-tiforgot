@@ -3257,7 +3257,7 @@ struct CycleCard: View {
         let p = CyclePrediction(log)
         let cal = TurkeyCalendar.cal
         HStack(spacing: 12) {
-            Text("🌸").font(.title2).frame(width: 40, height: 40).background(Color.pink.opacity(0.2), in: RoundedRectangle(cornerRadius: 12))
+            Text(log.forPartner ? "🧛" : "🌸").font(.title2).frame(width: 40, height: 40).background((log.forPartner ? Color.red : Color.pink).opacity(0.2), in: RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 2) {
                 if log.faceID {
                     Text(log.forPartner ? "Partnerimin döngüsü" : "Döngüm").font(.headline)
