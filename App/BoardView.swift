@@ -571,6 +571,8 @@ struct Editor: View {
                     if item.place != nil { Text("Saat yerine bu yere varınca ya da ayrılınca hatırlatır. Her seferinde hatırlatması için Tekrar’dan bir seçenek seç.") }
                 }
                 .sheet(isPresented: $pickingPlace) { PlacePicker { item.place = $0; if item.onLeave == nil { item.onLeave = false } } }
+                // Repeating, pinning and important reminders need a time; "Bir ara" has none.
+                if item.horizon == .near {
                 Section("Tekrar") {
                     Picker("Tekrarla", selection: $item.repeats) {
                         Text("Tekrarlama").tag(Recurrence?.none)
@@ -642,15 +644,20 @@ struct Editor: View {
                         Label("Bildirim merkezinde sabit tut", systemImage: "pin.fill")
                     }
                 } footer: {
-                    if item.pinned == true { Text("Saati gelince kilit ekranında ve bildirim merkezinde sabit durur, Yapıldı diyene kadar kalkmaz.") }
+                    if item.pinned == true { Text("Günü gelince kilit ekranında ve bildirim merkezinde sabit durur, Yapıldı diyene kadar kalkmaz.") }
                 }
-                Section("Hatırlatma") {
-                    Toggle("Önemli görev", isOn: $item.important)
-                    if item.important {
-                        Picker("Tekrar aralığı", selection: $item.minutes) {
-                            ForEach([5, 15, 30, 60, 120, 1440], id: \.self) { Text("\($0) dakika").tag($0) }
+                if item.place == nil {
+                    Section {
+                        Toggle("Önemli: yapılana kadar tekrar hatırlat", isOn: $item.important)
+                        if item.important {
+                            Picker("Ne sıklıkla", selection: $item.minutes) {
+                                ForEach([5, 15, 30, 60, 120, 1440], id: \.self) { Text("\($0) dakikada bir").tag($0) }
+                            }
                         }
+                    } header: { Text("Hatırlatma") } footer: {
+                        Text(item.important ? "Saati gelince hatırlatır, Yapıldı diyene kadar bu aralıkla tekrarlar." : "Saati gelince bir kez hatırlatır.")
                     }
+                }
                 }
                 if board.items.contains(where: { $0.id == item.id }) {
                     Section {
@@ -672,7 +679,7 @@ struct Editor: View {
                     Button("Kaydet") {
                         item.title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
                         item.end = finite ? until : nil
-                        if item.horizon == .later { item.start = .now; item.end = nil; item.repeats = nil; item.important = false }
+                        if item.horizon == .later { item.start = .now; item.end = nil; item.repeats = nil; item.important = false; item.pinned = nil }
                         if item.place != nil { item.start = min(item.start, .now); item.alertAt = nil }
                         if let slots = item.times?.sorted(), !slots.isEmpty, item.repeats != nil {
                             let cal = TurkeyCalendar.cal
