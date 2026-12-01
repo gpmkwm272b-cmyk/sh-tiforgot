@@ -304,7 +304,17 @@ extension AlertPlan {
             let permission = await center.notificationSettings().authorizationStatus
             let allowed = [.authorized, .provisional, .ephemeral].contains(permission)
             let pending = await center.pendingNotificationRequests()
-            let desired = Set(allowed ? plan.events.map(\.key) + dayNotices.map(\.key) + places.map(\.key) + noteNotices.map(\.key) + [parkRequest?.identifier].compactMap { $0 } + deadlineRequests.map(\.identifier) + cycleRequests.map(\.identifier) : [])
+            var wanted: [String] = []
+            if allowed {
+                wanted.append(contentsOf: plan.events.map(\.key))
+                wanted.append(contentsOf: dayNotices.map(\.key))
+                wanted.append(contentsOf: places.map(\.key))
+                wanted.append(contentsOf: noteNotices.map(\.key))
+                if let parkRequest { wanted.append(parkRequest.identifier) }
+                wanted.append(contentsOf: deadlineRequests.map(\.identifier))
+                wanted.append(contentsOf: cycleRequests.map(\.identifier))
+            }
+            let desired = Set(wanted)
             center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { !desired.contains($0) })
             let installed = Set(pending.map(\.identifier))
             var failed: [String] = []
