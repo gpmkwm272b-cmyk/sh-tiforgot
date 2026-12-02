@@ -341,7 +341,10 @@ struct SettingsSheet: View {
                 Section {
                     Text("Siri’ye “Sh.t I Forgot görev ekle” de, sonra görevi söyle. “yarın 15.00 dişçi” gibi saatli de söyleyebilirsin.")
                         .font(.footnote)
-                } header: { Text("Siri") }
+                } header: { Text("Siri") } footer: {
+                    let info = Bundle.main.infoDictionary
+                    Text("Sürüm \(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))")
+                }
             }
             .navigationTitle("Ayarlar").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Kapat") { dismiss() } }

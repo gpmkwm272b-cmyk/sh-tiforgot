@@ -58,6 +58,8 @@ final class Board: ObservableObject {
         items = try Archive.save(item)
         WidgetCenter.shared.reloadAllTimelines()
         refresh()
+        // Put a pinned task on the card right away; a failure is reported, not swallowed.
+        if item.pinned == true { Task { await settle(); refresh(); await settle() } }
     }
 
     func complete(_ id: UUID) throws {
