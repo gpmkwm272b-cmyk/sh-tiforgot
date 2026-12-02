@@ -320,8 +320,12 @@ struct SettingsSheet: View {
                                 board.changeCalendar { $0.dayStart = minutes == 0 ? nil : minutes }
                             }), displayedComponents: .hourAndMinute)
                     }
+                    Button { Task { await board.resetCards() } } label: {
+                        Label("Bildirim merkezi kartını yenile", systemImage: "arrow.clockwise")
+                    }
+                    if let problem = board.cardProblem { Text(problem).font(.footnote).foregroundStyle(.red) }
                 } header: { Text("Rutinlerin günü") } footer: {
-                    Text("Saatsiz rutinler her gün bu saatte bildirim merkezine gelir ve Yapıldı diyene kadar durur. iOS kartları ancak uygulama açıkken koymaya izin verdiği için o saatte sessiz bir “Günün rutinleri” bildirimi düşer; uygulamayı açınca her biri sabit karta dönüşür.")
+                    Text("Saatsiz rutinler her gün bu saatte bildirim merkezine gelir ve Yapıldı diyene kadar durur. iOS kartları ancak uygulama açıkken koymaya izin verdiği için o saatte sessiz bir “Günün rutinleri” bildirimi düşer; uygulamayı açınca hepsi tek bir “Bugün” kartında toplanır, her birinin kendi Yapıldı düğmesi olur.")
                 }
                 Section {
                     Button {

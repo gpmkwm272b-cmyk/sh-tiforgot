@@ -9,7 +9,18 @@ struct TaskCard: ActivityAttributes {
         var start: Date
         /// No set time: the card says "Bugün" instead of a clock time.
         var allDay: Bool?
+        /// The day card: every pinned task in one card (iOS allows only ~5 cards per app).
+        var rows: [Row]?
+        var more: Int?
     }
+    struct Row: Codable, Hashable {
+        var id: UUID
+        var title: String
+        var start: Date
+        var allDay: Bool
+    }
+    /// The one card that holds all pinned tasks.
+    static let dayCardID = UUID(uuidString: "5A1D0000-0000-4000-8000-00000000DA11")!
     var id: UUID
 }
 

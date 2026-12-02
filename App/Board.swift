@@ -19,6 +19,8 @@ final class Board: ObservableObject {
     @Published private(set) var deadlines: [Deadline] = []
     @Published var openedDeadline: UUID?
     @Published var cycle = CycleStore.read()
+    /// The last reason the day card could not be shown (also listed in Settings).
+    @Published private(set) var cardProblem: String?
     private var worker: Task<Void, Never>?
     private var dirty = false
 
@@ -157,6 +159,8 @@ final class Board: ObservableObject {
     func settle() async { await worker?.value }
 
     func showCard(_ item: Reminder) async {
+        // Pinned tasks live on the shared day card.
+        if item.pinned == true { refresh(); await settle(); return }
         await settle()
         guard items.contains(where: { $0.id == item.id && !$0.done && ($0.end ?? .distantFuture) > .now }) else { return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
@@ -188,33 +192,63 @@ final class Board: ObservableObject {
         return !doneToday && item.start.timeIntervalSince(now) < 24 * 3600
     }
 
+    /// iOS lets an app keep only about five cards, and cards that were swiped away or timed out
+    /// still count until the app ends them. So every pinned task goes into one "day card" and
+    /// only tasks pinned by hand get a card of their own.
     private func syncCards() async {
         let now = Date.now
-        // Cards iOS has already ended (time limit) are replaced with fresh ones.
         for card in Activity<TaskCard>.activities where card.activityState != .active {
-            if let item = items.first(where: { $0.id == card.attributes.id }), pinnedNow(item, at: now) {
-                await card.end(nil, dismissalPolicy: .immediate)
-            }
+            await card.end(nil, dismissalPolicy: .immediate)
         }
-        if ActivityAuthorizationInfo().areActivitiesEnabled {
-            let shown = Set(Activity<TaskCard>.activities.filter { $0.activityState == .active }.map(\.attributes.id))
-            for item in items.filter({ pinnedNow($0, at: now) && !shown.contains($0.id) }).sorted(by: { $0.eventTime < $1.eventTime }) {
-                let content = ActivityContent(state: TaskCard.ContentState(title: item.title, start: item.eventTime, allDay: item.allDay), staleDate: item.end)
-                _ = try? Activity.request(attributes: TaskCard(id: item.id), content: content, pushType: nil)
-            }
-        }
-        for card in Activity<TaskCard>.activities where card.activityState == .active {
-            if let item = items.first(where: { $0.id == card.attributes.id }), item.pinned == true, !pinnedNow(item, at: now) {
-                await card.end(nil, dismissalPolicy: .immediate)
-                continue
-            }
-            if let item = items.first(where: { $0.id == card.attributes.id && !$0.done && ($0.end ?? .distantFuture) > now }) {
+        // Single cards: kept for hand-pinned tasks; ended when the task is done, gone or on the day card.
+        for card in Activity<TaskCard>.activities where card.activityState == .active && card.attributes.id != TaskCard.dayCardID {
+            if let item = items.first(where: { $0.id == card.attributes.id && !$0.done && ($0.end ?? .distantFuture) > now }), item.pinned != true {
                 let state = TaskCard.ContentState(title: item.title, start: item.eventTime, allDay: item.allDay)
                 if card.content.state != state || card.content.staleDate != item.end {
                     await card.update(ActivityContent(state: state, staleDate: item.end))
                 }
             } else { await card.end(nil, dismissalPolicy: .immediate) }
         }
+        // The day card.
+        let pinned = items.filter { pinnedNow($0, at: now) }.sorted {
+            ($0.allDay == true ? 0 : 1, $0.eventTime) < ($1.allDay == true ? 0 : 1, $1.eventTime)
+        }
+        let dayCard = Activity<TaskCard>.activities.first { $0.attributes.id == TaskCard.dayCardID && $0.activityState == .active }
+        guard let first = pinned.first else {
+            if let dayCard { await dayCard.end(nil, dismissalPolicy: .immediate) }
+            return
+        }
+        let rows = pinned.prefix(6).map { TaskCard.Row(id: $0.id, title: $0.title, start: $0.eventTime, allDay: $0.allDay == true) }
+        let state = TaskCard.ContentState(title: pinned.count == 1 ? first.title : "Bugün \(pinned.count) iş", start: first.eventTime,
+                                          allDay: first.allDay, rows: Array(rows), more: max(0, pinned.count - rows.count))
+        if let dayCard {
+            if dayCard.content.state != state { await dayCard.update(ActivityContent(state: state, staleDate: nil)) }
+            return
+        }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+            reportCard("Canlı Etkinlikler kapalı. iPhone Ayarlar > Sh.t I Forgot > Canlı Etkinlikler’i aç.")
+            return
+        }
+        do {
+            _ = try Activity.request(attributes: TaskCard(id: TaskCard.dayCardID), content: ActivityContent(state: state, staleDate: nil), pushType: nil)
+            cardProblem = nil
+        } catch { reportCard("Bildirim merkezine kart konamadı: " + error.localizedDescription) }
+    }
+
+    /// Ends every card and builds them again (Settings button for when something looks stuck).
+    func resetCards() async {
+        await settle()
+        for card in Activity<TaskCard>.activities { await card.end(nil, dismissalPolicy: .immediate) }
+        cardProblem = nil
+        refresh()
+        await settle()
+    }
+
+    /// Shows a card problem once instead of failing silently.
+    private func reportCard(_ text: String) {
+        guard cardProblem != text else { return }
+        cardProblem = text
+        message = text
     }
 
     private func syncNotifications() async {

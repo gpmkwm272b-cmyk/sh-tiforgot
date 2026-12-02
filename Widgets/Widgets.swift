@@ -131,22 +131,28 @@ struct WakeCountdown: Widget {
 struct LiveCard: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TaskCard.self) { context in
-            HStack(spacing: 14) {
-                badge(size: 46)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(context.isStale ? "Süresi doldu" : context.state.title)
-                        .font(.headline).foregroundStyle(.white).lineLimit(2)
-                    if !context.isStale { when(context.state.start, allDay: context.state.allDay == true).font(.subheadline).foregroundStyle(.white.opacity(0.65)) }
-                }
-                Spacer(minLength: 4)
-                if !context.isStale {
-                    Button(intent: CompleteIntent(id: context.attributes.id)) {
-                        Image(systemName: "checkmark").font(.title3.bold()).foregroundStyle(.black)
-                            .frame(width: 46, height: 46).background(wAccent, in: Circle())
-                    }.buttonStyle(.plain).accessibilityLabel("Yapıldı")
+            Group {
+                if let rows = context.state.rows, rows.count > 1 {
+                    dayList(rows, more: context.state.more ?? 0)
+                } else {
+                    HStack(spacing: 14) {
+                        badge(size: 46)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(context.isStale ? "Süresi doldu" : context.state.title)
+                                .font(.headline).foregroundStyle(.white).lineLimit(2)
+                            if !context.isStale { when(context.state.start, allDay: context.state.allDay == true).font(.subheadline).foregroundStyle(.white.opacity(0.65)) }
+                        }
+                        Spacer(minLength: 4)
+                        if !context.isStale {
+                            Button(intent: CompleteIntent(id: target(context))) {
+                                Image(systemName: "checkmark").font(.title3.bold()).foregroundStyle(.black)
+                                    .frame(width: 46, height: 46).background(wAccent, in: Circle())
+                            }.buttonStyle(.plain).accessibilityLabel("Yapıldı")
+                        }
+                    }
+                    .padding(.horizontal, 18).padding(.vertical, 16)
                 }
             }
-            .padding(.horizontal, 18).padding(.vertical, 16)
             .activityBackgroundTint(Color.black.opacity(0.92))
             .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
@@ -154,7 +160,7 @@ struct LiveCard: Widget {
                 DynamicIslandExpandedRegion(.leading) { badge(size: 40).padding(.leading, 4) }
                 DynamicIslandExpandedRegion(.trailing) {
                     if !context.isStale {
-                        Button(intent: CompleteIntent(id: context.attributes.id)) {
+                        Button(intent: CompleteIntent(id: target(context))) {
                             Image(systemName: "checkmark").font(.headline.bold()).foregroundStyle(.black)
                                 .frame(width: 40, height: 40).background(wAccent, in: Circle())
                         }.buttonStyle(.plain).accessibilityLabel("Yapıldı")
@@ -177,6 +183,35 @@ struct LiveCard: Widget {
             }
             .keylineTint(wAccent)
         }
+    }
+
+    /// The task a Yapıldı button finishes: the first row of the day card, or the card's own task.
+    private func target(_ context: ActivityViewContext<TaskCard>) -> UUID {
+        context.state.rows?.first?.id ?? context.attributes.id
+    }
+
+    /// Every pinned task, each with its own Yapıldı button.
+    private func dayList(_ rows: [TaskCard.Row], more: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(rows.prefix(4), id: \.id) { row in
+                HStack(spacing: 10) {
+                    Button(intent: CompleteIntent(id: row.id)) {
+                        Image(systemName: "circle").font(.title3.weight(.semibold)).foregroundStyle(wAccent)
+                    }.buttonStyle(.plain).accessibilityLabel("\(row.title), yapıldı")
+                    Text(row.title).font(.subheadline.bold()).foregroundStyle(.white).lineLimit(1)
+                    Spacer(minLength: 4)
+                    if row.allDay {
+                        Image(systemName: "sun.max").font(.caption).foregroundStyle(.white.opacity(0.6))
+                    } else {
+                        Text(row.start, style: .time).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.6))
+                    }
+                }
+            }
+            if rows.count > 4 || more > 0 {
+                Text("+\(rows.count - min(rows.count, 4) + more) iş daha · uygulamada").font(.caption2).foregroundStyle(.white.opacity(0.6))
+            }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 12)
     }
 
     private func badge(size: CGFloat) -> some View {
