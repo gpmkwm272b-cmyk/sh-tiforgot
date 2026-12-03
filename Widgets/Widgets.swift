@@ -278,6 +278,80 @@ struct GymLiveCard: Widget {
     }
 }
 
+// MARK: - Cycle widget
+
+struct CycleEntry: TimelineEntry {
+    let date: Date
+    let log: CycleLog?
+}
+
+struct CycleProvider: TimelineProvider {
+    private func read() -> CycleLog? {
+        guard let url = try? Archive.location().deletingLastPathComponent().appendingPathComponent("cycle.json"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(CycleLog.self, from: data)
+    }
+    func placeholder(in context: Context) -> CycleEntry { CycleEntry(date: .now, log: nil) }
+    func getSnapshot(in context: Context, completion: @escaping (CycleEntry) -> Void) { completion(CycleEntry(date: .now, log: read())) }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<CycleEntry>) -> Void) {
+        let log = read()
+        let cal = TurkeyCalendar.cal
+        let today = cal.startOfDay(for: .now)
+        // One entry per day so the countdown moves at midnight.
+        let entries = (0..<7).map { CycleEntry(date: $0 == 0 ? .now : cal.date(byAdding: .day, value: $0, to: today)!, log: log) }
+        completion(Timeline(entries: entries, policy: .atEnd))
+    }
+}
+
+struct CycleWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "cycle", provider: CycleProvider()) { entry in
+            CycleFace(entry: entry).containerBackground(.fill.tertiary, for: .widget)
+        }
+        .configurationDisplayName("Döngü")
+        .description("Sonraki regle kaç gün kaldığını gösterir.")
+        .supportedFamilies([.systemSmall, .accessoryRectangular, .accessoryInline])
+    }
+}
+
+struct CycleFace: View {
+    @Environment(\.widgetFamily) var family
+    let entry: CycleEntry
+    var body: some View {
+        let log = entry.log
+        let emoji = (log?.forPartner ?? false) ? "🧛" : "🌸"
+        let line = text(log)
+        switch family {
+        case .accessoryInline:
+            Text(emoji + " " + line.title)
+        case .accessoryRectangular:
+            VStack(alignment: .leading, spacing: 1) {
+                Text(emoji + " " + line.title).font(.headline).lineLimit(1)
+                if let sub = line.sub { Text(sub).font(.caption).lineLimit(1) }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        default:
+            VStack(alignment: .leading, spacing: 6) {
+                Text(emoji).font(.title)
+                Spacer(minLength: 0)
+                Text(line.title).font(.headline).minimumScaleFactor(0.7).lineLimit(2)
+                if let sub = line.sub { Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func text(_ log: CycleLog?) -> (title: String, sub: String?) {
+        guard let log, log.enabled else { return ("Döngü takibi kapalı", nil) }
+        if log.faceID { return ("Döngü 🔒", "Görmek için uygulamayı aç") }
+        guard log.predictsPeriods else { return (log.factor?.title ?? "Tahmin yok", nil) }
+        let cal = TurkeyCalendar.cal
+        let p = CyclePrediction(log, now: entry.date)
+        guard let next = p.nextStarts.first else { return ("İlk regl tarihini gir", nil) }
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: entry.date), to: next).day ?? 0
+        let title = days <= 0 ? "Regl bugün bekleniyor" : "Regl ~\(days) gün sonra"
+        return (title, p.cycleDay(entry.date).map { "Döngünün \($0). günü" })
+    }
+}
+
 @main
 struct ForgotWidgets: WidgetBundle {
     var body: some Widget {
@@ -285,6 +359,7 @@ struct ForgotWidgets: WidgetBundle {
         ListWidget(horizon: .later)
         LiveCard()
         GymLiveCard()
+        CycleWidget()
         if #available(iOS 18.0, *) {
             AddTaskControl()
             WakeControl()

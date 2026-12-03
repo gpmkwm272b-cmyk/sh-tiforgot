@@ -378,5 +378,5 @@ extension Board {
 }
 
 extension Board {
-    func cycleChanged() { cycle = CycleStore.read(); refresh() }
+    func cycleChanged() { cycle = CycleStore.read(); refresh(); WidgetCenter.shared.reloadTimelines(ofKind: "cycle") }
 }

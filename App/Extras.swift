@@ -3686,6 +3686,7 @@ struct CycleScreen: View {
 
     private func save() {
         try? CycleStore.write(log)
+        WidgetCenter.shared.reloadTimelines(ofKind: "cycle")
         board.refresh()
         if log.healthSync == true && !log.forPartner { let copy = log; Task.detached { await HealthSync.push(copy) } }
     }

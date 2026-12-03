@@ -97,41 +97,9 @@ struct BoardView: View {
                             .padding(.top, 2)
                     }
                     quickEntry
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                        tile("Liste", "list.bullet.rectangle.fill") { newNote = NoteList() }
-                        tile("Çıkış kontrolü", "key.fill") { showExit = true }
-                        tile("YGWB", "dumbbell.fill") { showGym = true }
-                        tile("Rutin", "repeat") {
-                            // A routine is pinned until done; no time and no nagging unless chosen.
-                            var item = Reminder()
-                            item.repeats = .daily
-                            item.pinned = true
-                            item.allDay = true
-                            item.minutes = 30
-                            item.start = TurkeyCalendar.cal.startOfDay(for: .now)
-                            invitation = nil; pendingPhoto = nil; edit = item
-                        }
-                        tile("Beni uyandır", "alarm.fill") { showWake = true }
-                        tile("Toplantı", "video.fill") {
-                            let (draft, _) = MeetingForm.draft("")
-                            invitation = nil; pendingPhoto = nil
-                            edit = draft
-                        }
-                        tile("Deadline", "hourglass") { newDeadline = Deadline(due: defaultDue()) }
-                        PhotosPicker(selection: $photoPick, matching: .images) {
-                            tileLabel(reading ? "Okunuyor…" : "Fotoğraftan", "text.viewfinder")
-                        }.buttonStyle(.plain)
-                    }
-                    if let park { ParkCard(spot: park) { showPark = true } } else { tile("Park yerini kaydet", "car.fill") { showPark = true } }
-                    tile("Hafıza oyunları", "gamecontroller.fill") { showGames = true }
-                    if board.cycle.enabled { CycleCard(log: board.cycle) { showCycle = true } }
-                    PasteButton(payloadType: String.self) { strings in
-                        let (item, parsed) = MeetingForm.draft(strings.joined(separator: "\n"))
-                        invitation = parsed
-                        pendingPhoto = nil
-                        edit = item
-                    }.labelStyle(.titleAndIcon).buttonBorderShape(.capsule).tint(.secondary)
-                        .frame(maxWidth: .infinity)
+                    addStrip
+                    toolRow
+                    if let park { ParkCard(spot: park) { showPark = true } }
                     if let note = board.notificationNote, !Demo.enabled {
                         HStack(alignment: .top, spacing: 12) {
                             Image(systemName: "bell.badge.fill").foregroundStyle(accent).font(.title3)
@@ -145,13 +113,15 @@ struct BoardView: View {
                     let open = board.items.filter { !$0.done && ($0.end ?? .distantFuture) > tick }
                     let timed = open.filter { $0.horizon == .near }
                     let isToday = { (r: Reminder) in r.start <= tick || TurkeyCalendar.cal.isDateInToday(r.eventTime) }
-                    section("Bugün", timed.filter(isToday).sorted {
+                    // Routines have their own list, so "Bugün" holds one-off tasks only.
+                    section("Bugün", timed.filter { isToday($0) && $0.repeats == nil }.sorted {
                         $0.important != $1.important ? $0.important : $0.eventTime < $1.eventTime
                     }, empty: "Bugün için bir işin yok. 🎉").id("today")
-                    DeadlinesSection()
-                    NotesSection()
                     let routines = open.filter { $0.repeats != nil && $0.horizon == .near }.sorted { $0.eventTime < $1.eventTime }
                     if !routines.isEmpty { routineSection(routines) }
+                    if board.cycle.enabled { CycleCard(log: board.cycle) { showCycle = true } }
+                    DeadlinesSection()
+                    NotesSection()
                     let upcoming = timed.filter { !isToday($0) && $0.repeats == nil }.sorted { $0.eventTime < $1.eventTime }
                     if !upcoming.isEmpty { section("Yaklaşanlar", upcoming, empty: "") }
                     let someday = open.filter { $0.horizon == .later }.sorted { $0.start < $1.start }
@@ -399,6 +369,72 @@ struct BoardView: View {
         edit = item
     }
 
+    /// Everything that creates something, in one swipeable row.
+    var addStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chipButton("Rutin", "repeat") {
+                    // A routine is pinned until done; no time and no nagging unless chosen.
+                    var item = Reminder()
+                    item.repeats = .daily
+                    item.pinned = true
+                    item.allDay = true
+                    item.minutes = 30
+                    item.start = TurkeyCalendar.cal.startOfDay(for: .now)
+                    invitation = nil; pendingPhoto = nil; edit = item
+                }
+                chipButton("Toplantı", "video.fill") {
+                    let (draft, _) = MeetingForm.draft("")
+                    invitation = nil; pendingPhoto = nil
+                    edit = draft
+                }
+                chipButton("Liste", "list.bullet") { newNote = NoteList() }
+                chipButton("Deadline", "hourglass") { newDeadline = Deadline(due: defaultDue()) }
+                PhotosPicker(selection: $photoPick, matching: .images) {
+                    chipLabel(reading ? "Okunuyor…" : "Fotoğraftan", "text.viewfinder")
+                }.buttonStyle(.plain)
+                PasteButton(payloadType: String.self) { strings in
+                    let (item, parsed) = MeetingForm.draft(strings.joined(separator: "\n"))
+                    invitation = parsed
+                    pendingPhoto = nil
+                    edit = item
+                }.labelStyle(.iconOnly).buttonBorderShape(.capsule).tint(.secondary)
+            }.padding(.horizontal, 2)
+        }
+    }
+
+    /// Tools that are used now and then: small icons in one row.
+    var toolRow: some View {
+        HStack(spacing: 10) {
+            toolButton("YGWB", "dumbbell.fill") { showGym = true }
+            toolButton("Uyandır", "alarm.fill") { showWake = true }
+            toolButton("Çıkış", "key.fill") { showExit = true }
+            toolButton("Park", "car.fill") { showPark = true }
+            toolButton("Oyunlar", "gamecontroller.fill") { showGames = true }
+        }
+    }
+
+    func chipButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { chipLabel(title, icon) }.buttonStyle(.plain)
+    }
+
+    func chipLabel(_ title: String, _ icon: String) -> some View {
+        Label(title, systemImage: icon).font(.subheadline.bold())
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+            .overlay(Capsule().stroke(accent.opacity(0.6), lineWidth: 1))
+    }
+
+    func toolButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: icon).font(.headline).foregroundStyle(.black)
+                    .frame(width: 44, height: 44).background(accent, in: RoundedRectangle(cornerRadius: 13))
+                Text(title).font(.caption2.bold()).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.8)
+            }.frame(maxWidth: .infinity)
+        }.buttonStyle(.plain)
+    }
+
     func tile(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { tileLabel(title, icon) }.buttonStyle(.plain)
     }
@@ -438,6 +474,21 @@ struct BoardView: View {
                 ForEach(Array(routines.enumerated()), id: \.element.id) { index, item in
                     Group {
                         HStack(spacing: 12) {
+                            // Due routines get a done circle here, now that "Bugün" no longer repeats them.
+                            // Done for today (and no more times today): a tick; otherwise the done circle.
+                            if !(item.doneLog?.last.map { TurkeyCalendar.cal.isDate($0, inSameDayAs: tick) } ?? false)
+                                || (item.allDay != true && TurkeyCalendar.cal.isDate(item.start, inSameDayAs: tick)) {
+                                Button {
+                                    do { try board.complete(item.id) } catch { board.message = error.localizedDescription }
+                                } label: {
+                                    Image(systemName: "circle").font(.title2.weight(.semibold))
+                                        .foregroundStyle(item.important ? accent : Color.secondary)
+                                        .frame(width: 32, height: 42)
+                                }.buttonStyle(.plain).accessibilityLabel("\(item.title), yapıldı olarak işaretle")
+                            } else {
+                                Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(accent.opacity(0.6))
+                                    .frame(width: 32, height: 42).accessibilityLabel("Bugün yapıldı")
+                            }
                             Text(item.kind?.emoji ?? "🔁").font(.title2)
                                 .frame(width: 42, height: 42).background(accent.opacity(0.2), in: RoundedRectangle(cornerRadius: 12))
                             VStack(alignment: .leading, spacing: 3) {
