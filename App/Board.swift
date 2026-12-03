@@ -18,6 +18,7 @@ final class Board: ObservableObject {
     @Published var openedNote: UUID?
     @Published private(set) var deadlines: [Deadline] = []
     @Published var openedDeadline: UUID?
+    @Published var openExit = false
     @Published var cycle = CycleStore.read()
     /// The last reason the day card could not be shown (also listed in Settings).
     @Published private(set) var cardProblem: String?
@@ -93,6 +94,11 @@ final class Board: ObservableObject {
     }
 
     func handle(_ response: UNNotificationResponse) async {
+        if response.notification.request.content.userInfo["exit"] != nil {
+            tab = 0
+            openExit = true
+            return
+        }
         if let value = response.notification.request.content.userInfo["deadline"] as? String, let id = UUID(uuidString: value) {
             tab = 0
             openedDeadline = id

@@ -169,3 +169,18 @@ extension CalendarPreferences {
     func save() throws { try JSONEncoder().encode(self).write(to: Self.location(), options: .atomic) }
 }
 #endif
+
+#if MAIN_APP || SHARE_EXTENSION
+enum ExitStore {
+    static func location() throws -> URL {
+        try Archive.location().deletingLastPathComponent().appendingPathComponent("exit.json")
+    }
+    static func read() -> ExitCheck {
+        guard let url = try? location(), let data = try? Data(contentsOf: url) else { return ExitCheck() }
+        return (try? JSONDecoder().decode(ExitCheck.self, from: data)) ?? ExitCheck()
+    }
+    static func write(_ check: ExitCheck) throws {
+        try JSONEncoder().encode(check).write(to: location(), options: .atomic)
+    }
+}
+#endif

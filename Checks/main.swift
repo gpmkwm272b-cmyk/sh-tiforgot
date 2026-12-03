@@ -226,3 +226,11 @@ precondition(vitamin.advanced(after: base)?.start == calendar.date(byAdding: .da
 var prefs8 = CalendarPreferences(); prefs8.dayStart = 8 * 60
 precondition(calendar.component(.hour, from: vitamin.allDayStart(prefs8)) == 8)
 print("Saatsiz rutinler doğrulandı.")
+
+// Exit check: phone is always ticked, ticks reset each day.
+var exitCheck = ExitCheck()
+precondition(exitCheck.isChecked(ExitCheck.phone, now: base) && !exitCheck.isChecked("Anahtar", now: base))
+exitCheck.toggle("Anahtar", now: base)
+precondition(exitCheck.isChecked("Anahtar", now: base))
+precondition(!exitCheck.isChecked("Anahtar", now: calendar.date(byAdding: .day, value: 1, to: base)!), "ticks reset next day")
+print("Çıkış kontrolü doğrulandı.")

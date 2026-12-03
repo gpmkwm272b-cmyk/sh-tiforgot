@@ -313,10 +313,44 @@ extension AlertPlan {
                 }
                 return out
             }()
+            // Exit check: on leaving the chosen place, and/or at a set time on chosen days.
+            let exitRequests: [UNNotificationRequest] = {
+                let check = ExitStore.read()
+                guard check.enabled, !check.items.isEmpty else { return [] }
+                let summary = check.items.map { $0 == ExitCheck.phone ? "Telefon (bunu okuyorsan tamamdır 😌)" : $0 }.joined(separator: " · ")
+                let tag = String((check.items.joined(separator: ",") + "\(check.radius)").hashValue)
+                func content() -> UNMutableNotificationContent {
+                    let c = UNMutableNotificationContent()
+                    c.title = "🔑 Bir şey unutmadın mı?"
+                    c.body = summary
+                    c.sound = .default
+                    c.userInfo = ["exit": true]
+                    return c
+                }
+                var out: [UNNotificationRequest] = []
+                if let place = check.place {
+                    let id = "exit|place|\(place.latitude)|\(place.longitude)|\(tag)"
+                    let region = CLCircularRegion(center: CLLocationCoordinate2D(latitude: place.latitude, longitude: place.longitude),
+                                                  radius: max(100, check.radius), identifier: id)
+                    region.notifyOnEntry = false
+                    region.notifyOnExit = true
+                    out.append(UNNotificationRequest(identifier: id, content: content(), trigger: UNLocationNotificationTrigger(region: region, repeats: true)))
+                }
+                if check.timeOn {
+                    for day in check.days {
+                        var when = DateComponents(hour: check.hour, minute: check.minute, weekday: day)
+                        when.calendar = TurkeyCalendar.cal
+                        when.timeZone = TurkeyCalendar.cal.timeZone
+                        out.append(UNNotificationRequest(identifier: "exit|time|\(day)|\(check.hour)|\(check.minute)|\(tag)", content: content(),
+                                                         trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: true)))
+                    }
+                }
+                return out
+            }()
             let places = Array(placesAll.prefix(10))
             let noteNotices = Array(noteNoticesAll.prefix(6))
             let deadlineRequests = Array(deadlineSoonest.prefix(8))
-            let extrasCount = places.count + noteNotices.count + deadlineRequests.count + cycleRequests.count + routineRequests.count + (parkRequest == nil ? 0 : 1)
+            let extrasCount = places.count + noteNotices.count + deadlineRequests.count + cycleRequests.count + routineRequests.count + exitRequests.count + (parkRequest == nil ? 0 : 1)
             let budget = max(16, 64 - extrasCount)
             let taskPlan = make(items, now: now, capacity: budget)
             var seen: Set<UUID> = []
@@ -345,7 +379,7 @@ extension AlertPlan {
                 wanted.append(contentsOf: noteNotices.map(\.key))
                 if let parkRequest { wanted.append(parkRequest.identifier) }
                 wanted.append(contentsOf: deadlineRequests.map(\.identifier))
-                wanted.append(contentsOf: (cycleRequests + routineRequests).map(\.identifier))
+                wanted.append(contentsOf: (cycleRequests + routineRequests + exitRequests).map(\.identifier))
             }
             let desired = Set(wanted)
             center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { !desired.contains($0) })
@@ -357,7 +391,7 @@ extension AlertPlan {
                 }
                 if let parkRequest, !installed.contains(parkRequest.identifier) { try? await center.add(parkRequest) }
                 for request in deadlineRequests where !installed.contains(request.identifier) { try? await center.add(request) }
-                for request in cycleRequests + routineRequests where !installed.contains(request.identifier) { try? await center.add(request) }
+                for request in cycleRequests + routineRequests + exitRequests where !installed.contains(request.identifier) { try? await center.add(request) }
                 for notice in noteNotices where !installed.contains(notice.key) {
                     do { try await center.add(notice.request()) } catch { failed.append(notice.note.title) }
                 }

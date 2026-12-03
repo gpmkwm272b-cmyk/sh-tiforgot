@@ -783,3 +783,34 @@ struct CyclePrediction {
         return best
     }
 }
+
+/// "Anahtar, cüzdan, telefon?" — asked when leaving a place (Home by default) and/or at set times.
+struct ExitCheck: Codable, Equatable {
+    static let phone = "Telefon"
+    var enabled = false
+    var place: Place?
+    var radius: Double = 100
+    var items: [String] = ["Anahtar", "Cüzdan", ExitCheck.phone]
+    var timeOn = false
+    var hour = 8
+    var minute = 15
+    /// Calendar weekdays (1 = Sunday … 7 = Saturday).
+    var days: [Int] = [2, 3, 4, 5, 6]
+    /// Items ticked today; ticks reset on a new day.
+    var checked: [String] = []
+    var checkedDay: Date?
+
+    static func label(_ item: String) -> String {
+        item == phone ? "Telefon — bunu okuyorsan tamamdır 😌" : item
+    }
+    /// The phone is always "checked": you are reading this on it.
+    func isChecked(_ item: String, now: Date = .now) -> Bool {
+        if item == Self.phone { return true }
+        guard let day = checkedDay, TurkeyCalendar.cal.isDate(day, inSameDayAs: now) else { return false }
+        return checked.contains(item)
+    }
+    mutating func toggle(_ item: String, now: Date = .now) {
+        if checkedDay.map({ !TurkeyCalendar.cal.isDate($0, inSameDayAs: now) }) ?? true { checked = []; checkedDay = now }
+        if checked.contains(item) { checked.removeAll { $0 == item } } else { checked.append(item) }
+    }
+}

@@ -727,6 +727,8 @@ enum Tour {
                  text: "Davetin ekran görüntüsünü ver; bağlantıyı ve saati okurum. Sabah özet, 30 dk önce uyarı gelir."),
         TourPage(icon: "mappin.and.ellipse", title: "Bir yere varınca",
                  text: "“İşten çıkınca yemeğini al” gibi. Saat yerine bir yere varınca ya da ayrılınca hatırlatırım."),
+        TourPage(icon: "key.fill", title: "Anahtar, cüzdan, telefon",
+                 text: "Evden çıkınca ya da seçtiğin saatte “Bir şey unutmadın mı?” diye sorarım. Listeyi sen belirlersin."),
         TourPage(icon: "list.bullet.rectangle.fill", title: "Listeler",
                  text: "Market, hediye fikirleri, okunacaklar… Serbestçe yaz, basınca açılsın. İstersen bir saatte ya da markete varınca listeyi bildirimle gösteririm."),
         TourPage(icon: "hourglass", title: "Deadline'lar",
@@ -3720,4 +3722,109 @@ struct CycleSettings: View {
         }
     }
     private func save() { try? CycleStore.write(log); board.cycleChanged() }
+}
+
+// MARK: - Exit check (anahtar, cüzdan, telefon)
+
+struct ExitSheet: View {
+    @EnvironmentObject private var board: Board
+    @Environment(\.dismiss) private var dismiss
+    @State private var check = ExitStore.read()
+    @State private var newItem = ""
+    @State private var pickingPlace = false
+    private let weekOrder = [2, 3, 4, 5, 6, 7, 1]
+    private let letters = [1: "P", 2: "P", 3: "S", 4: "Ç", 5: "P", 6: "C", 7: "C"]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    ForEach(check.items, id: \.self) { item in
+                        Button {
+                            if item != ExitCheck.phone { check.toggle(item); save() }
+                        } label: {
+                            HStack {
+                                Image(systemName: check.isChecked(item) ? "checkmark.circle.fill" : "circle")
+                                    .font(.title3).foregroundStyle(check.isChecked(item) ? accent : .secondary)
+                                Text(ExitCheck.label(item)).foregroundStyle(.primary)
+                            }
+                        }
+                    }
+                    .onDelete { offsets in check.items.remove(atOffsets: offsets); save() }
+                    HStack {
+                        TextField("Ekle (ör. Kulaklık, Şarj aleti)", text: $newItem).onSubmit(add)
+                        Button(action: add) { Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(accent) }
+                            .buttonStyle(.borderless).disabled(newItem.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                } header: { Text("Yanında mı?") } footer: { Text("İşaretler her gün sıfırlanır. Silmek için sola kaydır.") }
+
+                Section {
+                    Toggle("Çıkış kontrolü", isOn: Binding(get: { check.enabled }, set: { check.enabled = $0; save() })).tint(accent)
+                    Button { pickingPlace = true } label: {
+                        HStack {
+                            Label(check.place?.name ?? "Konum seç (ör. Ev)", systemImage: "house.fill")
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    if check.place != nil {
+                        Picker("Ne kadar uzaklaşınca", selection: Binding(get: { check.radius }, set: { check.radius = $0; save() })) {
+                            Text("100 m").tag(100.0)
+                            Text("150 m").tag(150.0)
+                            Text("300 m").tag(300.0)
+                        }.pickerStyle(.segmented)
+                    }
+                } header: { Text("Ayrılınca sor") } footer: {
+                    Text("iOS konumu tasarruflu izlediği için bildirim genelde çemberden çıktıktan 1–3 dakika sonra gelir. Küçük çember daha erken haber verir ama ara sıra kaçırabilir.")
+                }
+
+                Section {
+                    Toggle("Belli saatte de sor", isOn: Binding(get: { check.timeOn }, set: { check.timeOn = $0; save() })).tint(accent)
+                    if check.timeOn {
+                        DatePicker("Saat", selection: Binding(
+                            get: { TurkeyCalendar.cal.date(bySettingHour: check.hour, minute: check.minute, second: 0, of: .now) ?? .now },
+                            set: { d in
+                                let p = TurkeyCalendar.cal.dateComponents([.hour, .minute], from: d)
+                                check.hour = p.hour ?? 8; check.minute = p.minute ?? 0; save()
+                            }), displayedComponents: .hourAndMinute)
+                        HStack(spacing: 6) {
+                            ForEach(weekOrder, id: \.self) { day in
+                                let on = check.days.contains(day)
+                                Button {
+                                    if on { check.days.removeAll { $0 == day } } else { check.days.append(day) }
+                                    save()
+                                } label: {
+                                    Text(letters[day]!).font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 36)
+                                        .foregroundStyle(on ? Color.black : Color.primary)
+                                        .background(on ? accent : Color(.tertiarySystemFill), in: Circle())
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                    }
+                } header: { Text("Saatle sor") } footer: { Text("Konum gecikse bile kapıdan çıkmadan hatırlatır.") }
+            }
+            .navigationTitle("Çıkış kontrolü").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Tamam") { dismiss() } } }
+            .sheet(isPresented: $pickingPlace) {
+                PlacePicker { place in check.place = place; check.enabled = true; save() }
+            }
+            .onAppear {
+                // Home is the default place when one is saved.
+                if check.place == nil, let home = SavedPlaces.all().first(where: { $0.name.lowercased(with: Locale(identifier: "tr_TR")) == "ev" }) {
+                    check.place = home
+                    save()
+                }
+            }
+        }
+    }
+
+    private func add() {
+        let text = newItem.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty, !check.items.contains(text) else { return }
+        check.items.append(text); newItem = ""; save()
+    }
+
+    private func save() {
+        do { try ExitStore.write(check); board.refresh() } catch { board.message = "Kaydedilemedi. " + error.localizedDescription }
+    }
 }

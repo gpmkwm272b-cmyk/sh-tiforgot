@@ -68,6 +68,7 @@ struct BoardView: View {
     @State private var newDeadline: Deadline?
     @State private var showTour = false
     @State private var showGames = false
+    @State private var showExit = false
     @State private var showCycle = false
     @State private var clearing = false
     @State private var viewingPhoto: PhotoBox?
@@ -92,6 +93,7 @@ struct BoardView: View {
                     quickEntry
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                         tile("Liste", "list.bullet.rectangle.fill") { newNote = NoteList() }
+                        tile("Çıkış kontrolü", "key.fill") { showExit = true }
                         tile("Rutin", "repeat") {
                             // A routine is pinned until done; no time and no nagging unless chosen.
                             var item = Reminder()
@@ -201,6 +203,8 @@ struct BoardView: View {
             .sheet(item: $newNote) { NoteEditor(note: $0) }
             .sheet(item: $newDeadline) { DeadlineEditor(deadline: $0) }
             .sheet(isPresented: $showGames) { GamesHub().environmentObject(board) }
+            .sheet(isPresented: $showExit) { ExitSheet().environmentObject(board) }
+            .onChange(of: board.openExit, initial: true) { _, open in if open { showExit = true; board.openExit = false } }
             .sheet(isPresented: $showCycle, onDismiss: { board.cycleChanged() }) { CycleScreen().environmentObject(board) }
             .fullScreenCover(item: $viewingPhoto) { box in PhotoViewer(image: box.image) }
             .onChange(of: board.openedNote) { _, id in
