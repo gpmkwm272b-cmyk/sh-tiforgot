@@ -64,10 +64,16 @@ final class Board: ObservableObject {
         if item.pinned == true { Task { await settle(); refresh(); await settle() } }
     }
 
+    /// A routine that was just marked done, kept for 15 seconds so it can be taken back.
+    struct RoutineUndo: Equatable { let before: Reminder; let until: Date }
+    @Published private(set) var routineUndo: RoutineUndo?
+
     func complete(_ id: UUID) throws {
+        var before: Reminder?
         items = try Archive.change { items in
             if let i = items.firstIndex(where: { $0.id == id && !$0.done }) {
                 if var next = items[i].advanced(after: .now) {
+                    before = items[i]
                     next.doneLog = Array(((items[i].doneLog ?? []) + [Date.now]).suffix(120))
                     items[i] = next
                 }
@@ -78,18 +84,31 @@ final class Board: ObservableObject {
             }
             return nil
         }
+        if let before {
+            let undo = RoutineUndo(before: before, until: .now.addingTimeInterval(15))
+            routineUndo = undo
+            Task {
+                try? await Task.sleep(for: .seconds(15))
+                if routineUndo == undo { routineUndo = nil }
+            }
+        }
         WidgetCenter.shared.reloadAllTimelines()
         refresh()
     }
 
     func undo(_ id: UUID) throws {
+        let routine = routineUndo.flatMap { $0.before.id == id && $0.until > .now ? $0.before : nil }
         items = try Archive.change { items in
-            if let i = items.firstIndex(where: { $0.id == id && $0.canUndo(at: .now) }) {
+            if let routine, let i = items.firstIndex(where: { $0.id == id }) {
+                // A routine goes back to the time it had before "Yapıldı".
+                items[i] = routine
+            } else if let i = items.firstIndex(where: { $0.id == id && $0.canUndo(at: .now) }) {
                 items[i].done = false
                 items[i].undoUntil = nil
             }
             return nil
         }
+        if routine != nil { routineUndo = nil }
         WidgetCenter.shared.reloadAllTimelines()
         refresh()
     }
@@ -281,7 +300,18 @@ extension Board {
     }
     func deleteNote(_ id: UUID) {
         let all = notes.filter { $0.id != id }
-        do { try NoteStore.write(all); notes = all; refresh() } catch { message = error.localizedDescription }
+        do { try NoteStore.write(all); notes = all; refresh(); removeDelivered("note", id) } catch { message = error.localizedDescription }
+    }
+
+    /// Clears already shown notifications of something that was deleted.
+    func removeDelivered(_ key: String, _ id: UUID) {
+        let center = UNUserNotificationCenter.current()
+        Task {
+            let shown = await center.deliveredNotifications()
+            center.removeDeliveredNotifications(withIdentifiers: shown.filter {
+                ($0.request.content.userInfo[key] as? String) == id.uuidString
+            }.map(\.request.identifier))
+        }
     }
 }
 
@@ -321,7 +351,7 @@ extension Board {
     }
     func deleteDeadline(_ id: UUID) {
         let all = deadlines.filter { $0.id != id }
-        do { try DeadlineStore.write(all); deadlines = all; refresh() } catch { message = error.localizedDescription }
+        do { try DeadlineStore.write(all); deadlines = all; refresh(); removeDelivered("deadline", id) } catch { message = error.localizedDescription }
     }
 }
 

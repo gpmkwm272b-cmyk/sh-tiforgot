@@ -243,3 +243,33 @@ precondition(program[2].reps == "45 sn" && program[0].reps == "10", "reps \(prog
 precondition(WorkoutText.restTitle(90) == "1,5 dk" && WorkoutText.restTitle(45) == "45 sn")
 print("YGWB program okuma doğrulandı.")
 precondition(stableHash("Anahtar,Cüzdan") == stableHash("Anahtar,Cüzdan") && stableHash("a") != stableHash("b"))
+
+// Both directions: bleeding logged then taken back.
+var undoLog = CycleLog()
+undoLog.setDay(.init(date: cd(0), flow: .medium), now: cd(40))
+precondition(undoLog.periods.count == 1)
+undoLog.setDay(.init(date: cd(0)), now: cd(40))
+precondition(undoLog.periods.isEmpty && (undoLog.days ?? []).isEmpty, "one-day period removed when bleeding is taken back")
+for d in 0...3 { undoLog.setDay(.init(date: cd(d), flow: .light), now: cd(40)) }
+precondition(undoLog.periods.count == 1 && undoLog.periods[0].end == cd(3))
+undoLog.setDay(.init(date: cd(3)), now: cd(40))
+precondition(undoLog.periods[0].end == cd(2), "last day taken back shortens the period")
+undoLog.setDay(.init(date: cd(0), flow: .spotting), now: cd(40))
+precondition(undoLog.periods[0].start == cd(1), "first day turned into spotting shortens the period")
+undoLog.setDay(.init(date: cd(1), symptoms: [.cramps]), now: cd(40))
+precondition(undoLog.periods.count == 1, "a middle day keeps the period")
+// Today's ongoing period taken back.
+var todayLog = CycleLog()
+todayLog.setDay(.init(date: cd(5), flow: .heavy), now: cd(5))
+precondition(todayLog.periods.count == 1 && todayLog.periods[0].end == nil)
+todayLog.setDay(.init(date: cd(5)), now: cd(5))
+precondition(todayLog.periods.isEmpty, "ongoing period started today is removed")
+// Exit check: items added and removed.
+var exitBoth = ExitCheck()
+exitBoth.items.append("Kulaklık"); exitBoth.toggle("Kulaklık", now: base)
+exitBoth.items.removeAll { $0 == "Kulaklık" }
+precondition(!exitBoth.items.contains("Kulaklık") && exitBoth.isChecked(ExitCheck.phone, now: base))
+// Old saved exit settings without the newer field still load.
+let oldExit = try JSONEncoder().encode(ExitCheck())
+precondition((try? JSONDecoder().decode(ExitCheck.self, from: oldExit)) != nil)
+print("İki yönlü kayıt ve geri alma doğrulandı.")

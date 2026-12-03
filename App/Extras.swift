@@ -239,6 +239,7 @@ struct BackupFile: Codable {
     var notes: [NoteList]? = nil
     var deadlines: [Deadline]? = nil
     var cycle: CycleLog? = nil
+    var exit: ExitCheck? = nil
 }
 
 struct BackupDocument: FileDocument {
@@ -255,7 +256,7 @@ struct BackupDocument: FileDocument {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        return BackupDocument(data: try encoder.encode(BackupFile(items: try Archive.read(), calendar: try CalendarPreferences.read(), notes: try? NoteStore.read(), deadlines: DeadlineStore.read(), cycle: CycleStore.read())))
+        return BackupDocument(data: try encoder.encode(BackupFile(items: try Archive.read(), calendar: try CalendarPreferences.read(), notes: try? NoteStore.read(), deadlines: DeadlineStore.read(), cycle: CycleStore.read(), exit: ExitStore.read())))
     }
 
     static func restore(from url: URL) throws -> Int {
@@ -286,13 +287,26 @@ struct BackupDocument: FileDocument {
             current += deadlines.filter { !known.contains($0.id) }
             try DeadlineStore.write(current)
         }
-        if let cycle = backup.cycle, !cycle.periods.isEmpty {
+        if let cycle = backup.cycle, !cycle.periods.isEmpty || !(cycle.days ?? []).isEmpty {
             var current = CycleStore.read()
             let known = Set(current.periods.map { $0.start })
             current.periods += cycle.periods.filter { !known.contains($0.start) }
             current.periods.sort { $0.start < $1.start }
+            // Day notes (bleeding, symptoms, notes) come back too; days already logged here win.
+            let knownDays = Set((current.days ?? []).map(\.date))
+            let restoredDays = (cycle.days ?? []).filter { !knownDays.contains($0.date) }
+            if !restoredDays.isEmpty { current.days = ((current.days ?? []) + restoredDays).sorted { $0.date < $1.date } }
             if !current.enabled { current.enabled = cycle.enabled; current.forPartner = cycle.forPartner }
+            if current.factor == nil { current.factor = cycle.factor }
             try CycleStore.write(current)
+        }
+        if let exit = backup.exit {
+            var current = ExitStore.read()
+            if current.place == nil { current.place = exit.place; current.radius = exit.radius }
+            current.items += exit.items.filter { !current.items.contains($0) }
+            if !current.enabled { current.enabled = exit.enabled }
+            if !current.timeOn && exit.timeOn { current.timeOn = true; current.hour = exit.hour; current.minute = exit.minute; current.days = exit.days }
+            try ExitStore.write(current)
         }
         return backup.items.count + backup.calendar.annual.count
     }
@@ -1197,6 +1211,7 @@ struct DeadlinesSection: View {
                 guard let id else { return }
                 board.openedDeadline = nil
                 editing = board.deadlines.first { $0.id == id }
+                if editing == nil { board.message = "Bu deadline silinmiş." }
             }
         }
     }
@@ -3108,14 +3123,23 @@ enum HealthSync {
                                              read: Set(allTypes.map { $0 as HKObjectType }))
     }
 
-    private static func samples(_ type: HKCategoryType, since: Date) async throws -> [HKCategorySample] {
-        try await withCheckedThrowingContinuation { cont in
-            let query = HKSampleQuery(sampleType: type, predicate: HKQuery.predicateForSamples(withStart: since, end: nil),
-                                      limit: HKObjectQueryNoLimit, sortDescriptors: nil) { _, results, error in
-                if let error { cont.resume(throwing: error) } else { cont.resume(returning: results as? [HKCategorySample] ?? []) }
+    /// Records added to Health since the last read of this type (the first read gets everything).
+    private static func samples(_ type: HKCategoryType, since: Date, log: inout CycleLog) async throws -> [HKCategorySample] {
+        let key = type.identifier
+        let anchor = log.healthAnchors?[key].flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: $0) }
+        let (added, next): ([HKCategorySample], HKQueryAnchor?) = try await withCheckedThrowingContinuation { cont in
+            let query = HKAnchoredObjectQuery(type: type, predicate: HKQuery.predicateForSamples(withStart: since, end: nil),
+                                              anchor: anchor, limit: HKObjectQueryNoLimit) { _, samples, _, newAnchor, error in
+                if let error { cont.resume(throwing: error) } else { cont.resume(returning: ((samples as? [HKCategorySample]) ?? [], newAnchor)) }
             }
             store.execute(query)
         }
+        if let next, let data = try? NSKeyedArchiver.archivedData(withRootObject: next, requiringSecureCoding: true) {
+            var all = log.healthAnchors ?? [:]
+            all[key] = data
+            log.healthAnchors = all
+        }
+        return added
     }
 
     private static func isOurs(_ sample: HKSample) -> Bool {
@@ -3134,7 +3158,7 @@ enum HealthSync {
         var log = log
         var addedDays = 0
         // Bleeding days: 1 unspecified, 2 light, 3 medium, 4 heavy, 5 none.
-        let flows = try await samples(flowType, since: since).filter { !isOurs($0) && (1...4).contains($0.value) }
+        let flows = try await samples(flowType, since: since, log: &log).filter { !isOurs($0) && (1...4).contains($0.value) }
         var bleeding = Set<Date>()
         for s in flows {
             let d = cal.startOfDay(for: s.startDate)
@@ -3165,7 +3189,7 @@ enum HealthSync {
         flush()
         log.periods.sort { $0.start < $1.start }
         // Spotting and symptoms.
-        for s in try await samples(spottingType, since: since) where !isOurs(s) {
+        for s in try await samples(spottingType, since: since, log: &log) where !isOurs(s) {
             let d = cal.startOfDay(for: s.startDate)
             var entry = log.day(d) ?? CycleLog.DayLog(date: d)
             if entry.flow == nil {
@@ -3176,7 +3200,7 @@ enum HealthSync {
         }
         for (symptom, type) in symptomTypes {
             // Severity and presence types use 1 for "not present"; appetite uses 1 for "no change".
-            for s in try await samples(type, since: since) where !isOurs(s) && s.value != 1 {
+            for s in try await samples(type, since: since, log: &log) where !isOurs(s) && s.value != 1 {
                 let d = cal.startOfDay(for: s.startDate)
                 var entry = log.day(d) ?? CycleLog.DayLog(date: d)
                 guard !entry.symptoms.contains(symptom) else { continue }
@@ -3792,6 +3816,7 @@ struct ExitSheet: View {
                             Text("150 m").tag(150.0)
                             Text("300 m").tag(300.0)
                         }.pickerStyle(.segmented)
+                        Button("Konumu kaldır", role: .destructive) { check.place = nil; check.homeOffered = true; save() }
                     }
                 } header: { Text("Ayrılınca sor") } footer: {
                     Text("iOS konumu tasarruflu izlediği için bildirim genelde çemberden çıktıktan 1–3 dakika sonra gelir. Küçük çember daha erken haber verir ama ara sıra kaçırabilir.")
@@ -3829,8 +3854,10 @@ struct ExitSheet: View {
             }
             .onAppear {
                 // Home is the default place when one is saved.
-                if check.place == nil, let home = SavedPlaces.all().first(where: { $0.name.lowercased(with: Locale(identifier: "tr_TR")) == "ev" }) {
+                // Offered once only, so removing it sticks.
+                if check.place == nil, check.homeOffered != true, let home = SavedPlaces.all().first(where: { $0.name.lowercased(with: Locale(identifier: "tr_TR")) == "ev" }) {
                     check.place = home
+                    check.homeOffered = true
                     save()
                 }
             }

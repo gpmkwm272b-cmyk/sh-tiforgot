@@ -564,6 +564,9 @@ struct CycleLog: Codable, Equatable {
     var days: [DayLog]?
     var factor: Factor?
     var healthSync: Bool?
+    /// Where the last Apple Health read stopped, per record type; later reads only take records
+    /// added since, so something deleted here does not come back from Health.
+    var healthAnchors: [String: Data]?
 
     /// Period dates are not expected while pregnant or breastfeeding.
     var predictsPeriods: Bool { factor != .pregnant && factor != .breastfeeding }
@@ -581,10 +584,26 @@ struct CycleLog: Codable, Equatable {
         let cal = TurkeyCalendar.cal
         var e = entry
         e.date = cal.startOfDay(for: entry.date)
+        let wasBleeding = day(e.date)?.flow.map { $0 != .spotting } ?? false
         var all = (days ?? []).filter { $0.date != e.date }
         if !e.isEmpty { all.append(e) }
         days = all.sorted { $0.date < $1.date }
-        if let flow = e.flow, flow != .spotting { markBleeding(e.date, now: now) }
+        let isBleeding = e.flow.map { $0 != .spotting } ?? false
+        if isBleeding { markBleeding(e.date, now: now) }
+        else if wasBleeding { unmarkBleeding(e.date) }
+    }
+
+    /// Undoes `markBleeding` for a day whose bleeding was taken back: a one-day period goes away,
+    /// and a period that starts or ends on that day shrinks by it. A day in the middle stays.
+    mutating func unmarkBleeding(_ day: Date) {
+        let cal = TurkeyCalendar.cal
+        let d = cal.startOfDay(for: day)
+        guard let i = periods.firstIndex(where: { cal.startOfDay(for: $0.start) <= d && d <= cal.startOfDay(for: $0.end ?? $0.start) }) else { return }
+        let s = cal.startOfDay(for: periods[i].start)
+        let e = cal.startOfDay(for: periods[i].end ?? periods[i].start)
+        if s == d && e == d { periods.remove(at: i) }
+        else if s == d { periods[i].start = cal.date(byAdding: .day, value: 1, to: d)! }
+        else if e == d { periods[i].end = cal.date(byAdding: .day, value: -1, to: d)! }
     }
 
     mutating func markBleeding(_ day: Date, now: Date = .now) {
@@ -799,6 +818,8 @@ struct ExitCheck: Codable, Equatable {
     /// Items ticked today; ticks reset on a new day.
     var checked: [String] = []
     var checkedDay: Date?
+    /// The saved "Ev" place was already suggested (so removing it sticks).
+    var homeOffered: Bool?
 
     static func label(_ item: String) -> String {
         item == phone ? "Telefon — bunu okuyorsan tamamdır 😌" : item

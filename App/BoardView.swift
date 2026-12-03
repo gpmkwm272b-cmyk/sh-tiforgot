@@ -197,6 +197,15 @@ struct BoardView: View {
                     }.padding(14).foregroundStyle(.white)
                         .background(Color.black.opacity(0.88), in: Capsule())
                         .padding(.horizontal, 16).padding(.bottom, 8)
+                } else if let routine = board.routineUndo {
+                    HStack {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(accent)
+                        Text(routine.before.title + " · Yapıldı").lineLimit(1)
+                        Spacer()
+                        Button("Geri al") { undo(routine.before.id) }.fontWeight(.bold).foregroundStyle(accent)
+                    }.padding(14).foregroundStyle(.white)
+                        .background(Color.black.opacity(0.88), in: Capsule())
+                        .padding(.horizontal, 16).padding(.bottom, 8)
                 }
             }
             .sheet(isPresented: $showWake) { WakeSheet() }
@@ -211,10 +220,11 @@ struct BoardView: View {
             .onChange(of: board.openExit, initial: true) { _, open in if open { showExit = true; board.openExit = false } }
             .sheet(isPresented: $showCycle, onDismiss: { board.cycleChanged() }) { CycleScreen().environmentObject(board) }
             .fullScreenCover(item: $viewingPhoto) { box in PhotoViewer(image: box.image) }
-            .onChange(of: board.openedNote) { _, id in
+            .onChange(of: board.openedNote, initial: true) { _, id in
                 guard let id else { return }
                 board.openedNote = nil
                 newNote = board.notes.first { $0.id == id }
+                if newNote == nil { board.message = "Bu liste silinmiş." }
             }
             .onChange(of: board.quickAction, initial: true) { _, action in
                 guard let action else { return }
