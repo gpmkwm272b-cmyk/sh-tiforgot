@@ -234,12 +234,57 @@ struct LiveCard: Widget {
         }
     }
 }
+/// YGWB: the running set or study block, with one big button.
+struct GymLiveCard: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: GymCard.self) { context in
+            let s = context.state
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text((s.sport ? "🏋️ " : "📚 ") + s.title).font(.headline).foregroundStyle(.white).lineLimit(1)
+                    Text(s.detail).font(.caption).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                    Text(s.anchor, style: .timer).font(.system(size: 34, weight: .heavy, design: .rounded).monospacedDigit())
+                        .foregroundStyle(s.resting ? Color.cyan : wAccent)
+                }
+                Spacer(minLength: 4)
+                Button(intent: GymIntent(s.resting ? "work" : "cooldown")) {
+                    Text(s.resting ? "BAŞLA" : "COOL\nDOWN").font(.subheadline.weight(.black)).multilineTextAlignment(.center)
+                        .foregroundStyle(.black).frame(width: 84, height: 84)
+                        .background(s.resting ? Color.cyan : wAccent, in: Circle())
+                }.buttonStyle(.plain)
+            }
+            .padding(.horizontal, 18).padding(.vertical, 14)
+            .activityBackgroundTint(Color.black.opacity(0.92))
+            .activitySystemActionForegroundColor(.white)
+        } dynamicIsland: { context in
+            let s = context.state
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.center) {
+                    VStack(spacing: 2) {
+                        Text(s.title).font(.headline).lineLimit(1)
+                        Text(s.anchor, style: .timer).font(.title2.bold().monospacedDigit()).foregroundStyle(s.resting ? Color.cyan : wAccent)
+                    }
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    Button(intent: GymIntent(s.resting ? "work" : "cooldown")) {
+                        Text(s.resting ? "BAŞLA" : "COOLDOWN").font(.headline.weight(.black)).foregroundStyle(.black)
+                            .frame(maxWidth: .infinity).padding(.vertical, 8).background(s.resting ? Color.cyan : wAccent, in: Capsule())
+                    }.buttonStyle(.plain)
+                }
+            } compactLeading: { Text(s.sport ? "🏋️" : "📚") }
+            compactTrailing: { Text(s.anchor, style: .timer).monospacedDigit().frame(maxWidth: 52).foregroundStyle(s.resting ? Color.cyan : wAccent) }
+            minimal: { Text(s.sport ? "🏋️" : "📚") }
+        }
+    }
+}
+
 @main
 struct ForgotWidgets: WidgetBundle {
     var body: some Widget {
         ListWidget(horizon: .near)
         ListWidget(horizon: .later)
         LiveCard()
+        GymLiveCard()
         if #available(iOS 18.0, *) {
             AddTaskControl()
             WakeControl()

@@ -5,6 +5,9 @@ import AlarmKit
 
 @available(iOS 26.0, *)
 struct WakeMeta: AlarmMetadata {}
+
+@available(iOS 26.0, *)
+struct GymMeta: AlarmMetadata {}
 #endif
 
 /// Hands a Control Center / Lock Screen tap over to the app through the shared group.

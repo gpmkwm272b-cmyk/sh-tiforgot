@@ -234,3 +234,11 @@ exitCheck.toggle("Anahtar", now: base)
 precondition(exitCheck.isChecked("Anahtar", now: base))
 precondition(!exitCheck.isChecked("Anahtar", now: calendar.date(byAdding: .day, value: 1, to: base)!), "ticks reset next day")
 print("Çıkış kontrolü doğrulandı.")
+
+// YGWB workout parsing.
+let program = WorkoutText.parse("Push günü:\nBench press 4x10 90 sn\n- Squat 3x8 - 2 dk dinlenme\nPlank 3x45 sn 1 dk\nŞınav", defaultRest: 60)
+precondition(program.map(\.name) == ["Bench press", "Squat", "Plank", "Şınav"], "names \(program.map(\.name))")
+precondition(program.map(\.sets) == [4, 3, 3, 3] && program.map(\.rest) == [90, 120, 60, 60], "sets/rest \(program.map(\.sets)) \(program.map(\.rest))")
+precondition(program[2].reps == "45 sn" && program[0].reps == "10", "reps \(program.map(\.reps))")
+precondition(WorkoutText.restTitle(90) == "1,5 dk" && WorkoutText.restTitle(45) == "45 sn")
+print("YGWB program okuma doğrulandı.")

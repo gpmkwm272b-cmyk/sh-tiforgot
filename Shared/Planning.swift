@@ -814,3 +814,68 @@ struct ExitCheck: Codable, Equatable {
         if checked.contains(item) { checked.removeAll { $0 == item } } else { checked.append(item) }
     }
 }
+
+// MARK: - YGWB (You Gotta Work B.tch): workout and study timers
+
+struct Exercise: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var name: String
+    var sets = 3
+    var reps = ""
+    /// Rest after each set, in seconds.
+    var rest = 90
+}
+
+enum WorkoutText {
+    /// Common rest choices: 45 s, 1, 1.5, 2 and 3 minutes.
+    static let restChoices = [45, 60, 90, 120, 180]
+    /// Study presets as (work, rest) minutes.
+    static let studyChoices = [(25, 5), (45, 15), (50, 10), (60, 10), (90, 20)]
+
+    static func restTitle(_ seconds: Int) -> String {
+        if seconds < 60 { return "\(seconds) sn" }
+        if seconds % 60 == 0 { return "\(seconds / 60) dk" }
+        return String(format: "%.1f dk", Double(seconds) / 60).replacingOccurrences(of: ".", with: ",")
+    }
+
+    /// Turns a pasted program into exercises: one per line, "4x10" style sets and reps, and a
+    /// rest time such as "90 sn", "1.5 dk" or "2 min" (else the default rest).
+    static func parse(_ text: String, defaultRest: Int) -> [Exercise] {
+        var out: [Exercise] = []
+        let lines = text.replacingOccurrences(of: ";", with: "\n").components(separatedBy: .newlines)
+        for raw in lines {
+            var line = raw.trimmingCharacters(in: .whitespaces)
+            line = line.replacingOccurrences(of: #"^(?:[\-•*]|\d+[.)])\s+"#, with: "", options: .regularExpression)
+            guard !line.isEmpty, !line.hasSuffix(":") else { continue }
+            let lower = line.lowercased(with: Locale(identifier: "tr_TR"))
+            let ns = lower as NSString
+            var cut: [NSRange] = []
+            var sets = 3, reps = "", rest = defaultRest
+            if let re = try? NSRegularExpression(pattern: #"(\d+)\s*[x×\*]\s*(\d+(?:-\d+)?(?:\s*(?:sn|saniye|s|sec)\b)?)"#),
+               let m = re.firstMatch(in: lower, range: NSRange(location: 0, length: ns.length)) {
+                sets = Int(ns.substring(with: m.range(at: 1))) ?? 3
+                reps = ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
+                cut.append(m.range)
+            }
+            if let re = try? NSRegularExpression(pattern: #"(\d+(?:[.,]\d+)?)\s*(sn|saniye|sec|s|dk|dakika|min|dakka)\b"#) {
+                let matches = re.matches(in: lower, range: NSRange(location: 0, length: ns.length))
+                    .filter { m in !cut.contains { NSIntersectionRange($0, m.range).length > 0 } }
+                if let m = matches.last {
+                    let value = Double(ns.substring(with: m.range(at: 1)).replacingOccurrences(of: ",", with: ".")) ?? 0
+                    let unit = ns.substring(with: m.range(at: 2))
+                    rest = Int((unit.hasPrefix("d") || unit == "min" ? value * 60 : value).rounded())
+                    cut.append(m.range)
+                }
+            }
+            let name = NSMutableString(string: line)
+            for r in cut.sorted(by: { $0.location > $1.location }) { name.replaceCharacters(in: r, with: " ") }
+            let cleaned = (name as String)
+                .replacingOccurrences(of: #"(?i)\b(dinlenme|dinlen|mola|rest|set|tekrar)\b"#, with: " ", options: .regularExpression)
+                .components(separatedBy: .whitespaces).filter { !$0.isEmpty }.joined(separator: " ")
+                .trimmingCharacters(in: CharacterSet(charactersIn: " -–,:()"))
+            guard !cleaned.isEmpty else { continue }
+            out.append(Exercise(name: cleaned, sets: max(1, sets), reps: reps, rest: max(10, rest)))
+        }
+        return out
+    }
+}

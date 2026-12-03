@@ -184,3 +184,16 @@ enum ExitStore {
     }
 }
 #endif
+
+/// The YGWB card: the current set or study block with a running clock.
+struct GymCard: ActivityAttributes {
+    struct ContentState: Codable, Hashable {
+        var title: String
+        var detail: String
+        var resting: Bool
+        /// Shown in timer style: counts down to it, then counts up past it.
+        var anchor: Date
+        var sport: Bool
+    }
+    var started: Date
+}

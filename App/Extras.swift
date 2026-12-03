@@ -10,6 +10,7 @@ import WidgetKit
 import CoreLocation
 import MapKit
 import HealthKit
+import ActivityKit
 #if canImport(AlarmKit)
 import AlarmKit
 #endif
@@ -740,6 +741,8 @@ enum Tour {
         TourPage(icon: "car.badge.gearshape", title: "Otomatik park kaydı",
                  text: "Arabanın Bluetooth’u ya da CarPlay’i kopunca yerini kendim kaydedebilirim. Bir kez kurman yeter:",
                  example: "Kestirmeler uygulaması → Otomasyon → +\n“Bluetooth” (ya da CarPlay) → arabanı seç\n“Bağlantı kesilince” → Hemen çalıştır\nEylem: “Park yerini kaydet”"),
+        TourPage(icon: "dumbbell.fill", title: "YGWB: You Gotta Work B.tch",
+                 text: "Spor ya da ders sayacı. Programını yapıştır, setleri ayırırım. COOLDOWN’a basınca mola başlar, bitince alarm çalar. Kart bildirim merkezinde durur."),
         TourPage(icon: "gamecontroller.fill", title: "Hafıza oyunları",
                  text: "Kasa Koşusu, sırayı hatırla, eşini bul ve bilgi yarışması. Kasa Koşusu’nda kelimeleri ezberle, engelleri aş, kapıda sırayla gir. Yarışmada senin doğum günlerini de sorarım."),
         TourPage(icon: "drop.fill", title: "Regl takibi",
@@ -3826,5 +3829,397 @@ struct ExitSheet: View {
 
     private func save() {
         do { try ExitStore.write(check); board.refresh() } catch { board.message = "Kaydedilemedi. " + error.localizedDescription }
+    }
+}
+
+// MARK: - YGWB engine
+
+/// Runs one workout or study session: the card in Notification Center, the cooldown button and
+/// the alarms when a rest or a study block ends.
+@MainActor
+final class Gym: ObservableObject {
+    static let shared = Gym()
+
+    enum Sound: String, CaseIterable {
+        case alarm, gong, beep, horn, vibrate
+        var title: String {
+            switch self { case .alarm: "Alarm"; case .gong: "Gong"; case .beep: "Bip bip"; case .horn: "Korna (zart zurt)"; case .vibrate: "Sadece titreşim" }
+        }
+        var file: String? {
+            switch self { case .alarm: nil; case .gong: "gong.wav"; case .beep: "bip.wav"; case .horn: "korna.wav"; case .vibrate: "sessiz.wav" }
+        }
+    }
+
+    struct Session: Codable, Equatable {
+        var sport: Bool
+        var started = Date()
+        var resting = false
+        /// Sport: when the current set started. Study: when the current work block started.
+        var phaseStart = Date()
+        var restEnd: Date?
+        var workEnd: Date?
+        var exercises: [Exercise] = []
+        var index = 0
+        var set = 1
+        var defaultRest = 90
+        var work = 50
+        var rest = 10
+        var round = 1
+        var alarms: [UUID] = []
+    }
+
+    @Published private(set) var session: Session? {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(session), forKey: "ygwb.session") }
+    }
+    @Published var sound: Sound = Sound(rawValue: UserDefaults.standard.string(forKey: "ygwb.sound") ?? "") ?? .alarm {
+        didSet { UserDefaults.standard.set(sound.rawValue, forKey: "ygwb.sound") }
+    }
+
+    private init() {
+        if let data = UserDefaults.standard.data(forKey: "ygwb.session") {
+            session = try? JSONDecoder().decode(Session.self, from: data)
+        }
+    }
+
+    var current: Exercise? {
+        guard let s = session, s.sport, s.exercises.indices.contains(s.index) else { return nil }
+        return s.exercises[s.index]
+    }
+
+    // MARK: Actions
+
+    func startSport(_ exercises: [Exercise], defaultRest: Int) async {
+        await clearAlarms()
+        session = Session(sport: true, exercises: exercises, defaultRest: defaultRest)
+        await syncCard()
+    }
+
+    func startStudy(work: Int, rest: Int) async {
+        await clearAlarms()
+        let now = Date()
+        session = Session(sport: false, phaseStart: now, workEnd: now.addingTimeInterval(Double(work * 60)), work: work, rest: rest)
+        await ring(at: session!.workEnd!, title: "📚 Çalışma bitti", body: "Mola için COOLDOWN’a bas. Basmazsan sayaç devam eder.", then: nil)
+        await syncCard()
+    }
+
+    func perform(_ action: String) async {
+        reconcile()
+        switch action {
+        case "cooldown": await cooldown()
+        case "work": await work()
+        case "finish": await finish()
+        default: break
+        }
+    }
+
+    /// Starts the rest. In sport it also counts the set as done.
+    func cooldown() async {
+        guard var s = session, !s.resting else { return }
+        await clearAlarms()
+        s = session ?? s
+        let now = Date()
+        if s.sport {
+            let restSeconds = s.exercises.indices.contains(s.index) ? s.exercises[s.index].rest : s.defaultRest
+            if s.exercises.indices.contains(s.index) {
+                if s.set < s.exercises[s.index].sets { s.set += 1 } else { s.index += 1; s.set = 1 }
+                if s.index >= s.exercises.count { session = s; await finish(); return }
+            } else { s.set += 1 }
+            s.resting = true
+            s.restEnd = now.addingTimeInterval(Double(restSeconds))
+            session = s
+            let next = current.map { "\($0.name) · Set \(s.set)/\($0.sets)" } ?? "Set \(s.set)"
+            await ring(at: s.restEnd!, title: "💪 Mola bitti", body: "Sıradaki: " + next, then: "work")
+        } else {
+            s.resting = true
+            s.restEnd = now.addingTimeInterval(Double(s.rest * 60))
+            s.workEnd = s.restEnd!.addingTimeInterval(Double(s.work * 60))
+            session = s
+            await ring(at: s.restEnd!, title: "📚 Mola bitti", body: "Çalışmaya dön, \(s.work) dk başladı.", then: "work")
+            await ring(at: s.workEnd!, title: "📚 Çalışma bitti", body: "Mola için COOLDOWN’a bas.", then: nil)
+        }
+        await syncCard()
+    }
+
+    /// Ends the rest (early, or when its alarm is stopped).
+    func work() async {
+        guard var s = session, s.resting else { return }
+        let now = Date()
+        s.resting = false
+        s.phaseStart = min(now, s.restEnd ?? now)
+        if !s.sport {
+            s.round += 1
+            if now < (s.restEnd ?? now) {
+                // Rest cut short: move the next work block's end forward.
+                session = s
+                await clearAlarms()
+                s = session ?? s
+                s.workEnd = now.addingTimeInterval(Double(s.work * 60))
+                session = s
+                await ring(at: s.workEnd!, title: "📚 Çalışma bitti", body: "Mola için COOLDOWN’a bas.", then: nil)
+            }
+        }
+        s = session ?? s
+        s.resting = false
+        s.restEnd = nil
+        session = s
+        await syncCard()
+    }
+
+    func finish() async {
+        await clearAlarms()
+        session = nil
+        for card in Activity<GymCard>.activities { await card.end(nil, dismissalPolicy: .immediate) }
+    }
+
+    /// Catches up after time passed with the app closed (a rest that already ended).
+    func reconcile() {
+        guard var s = session, s.resting, let end = s.restEnd, end <= Date() else { return }
+        s.resting = false
+        s.phaseStart = end
+        s.restEnd = nil
+        if !s.sport { s.round += 1 }
+        session = s
+    }
+
+    func refresh() async {
+        reconcile()
+        await syncCard()
+    }
+
+    // MARK: Card and alarms
+
+    private func syncCard() async {
+        guard let s = session else {
+            for card in Activity<GymCard>.activities { await card.end(nil, dismissalPolicy: .immediate) }
+            return
+        }
+        let state: GymCard.ContentState
+        if s.sport {
+            let ex = current
+            let title = ex.map { "\($0.name) · Set \(s.set)/\($0.sets)" } ?? "Set \(s.set)"
+            let nextName = s.exercises.indices.contains(s.index + 1) ? "Sonra: " + s.exercises[s.index + 1].name : "Son hareket"
+            let detail = s.resting ? "Mola · \(nextName)" : (ex.map { [$0.reps.isEmpty ? nil : $0.reps + " tekrar", nextName].compactMap { $0 }.joined(separator: " · ") } ?? "Set bitince COOLDOWN")
+            state = .init(title: title, detail: detail, resting: s.resting, anchor: s.resting ? (s.restEnd ?? .now) : s.phaseStart, sport: true)
+        } else {
+            let over = !s.resting && (s.workEnd ?? .distantFuture) < .now
+            state = .init(title: s.resting ? "Mola · \(s.round). tur bitti" : "Ders · \(s.round). tur",
+                          detail: s.resting ? "\(s.rest) dk dinlen" : (over ? "Süre doldu, fazla çalışıyorsun 🔥" : "\(s.work) dk çalış · \(s.rest) dk mola"),
+                          resting: s.resting, anchor: s.resting ? (s.restEnd ?? .now) : (s.workEnd ?? .now), sport: false)
+        }
+        if let card = Activity<GymCard>.activities.first(where: { $0.activityState == .active }) {
+            await card.update(ActivityContent(state: state, staleDate: nil))
+        } else if ActivityAuthorizationInfo().areActivitiesEnabled {
+            _ = try? Activity.request(attributes: GymCard(started: s.started), content: ActivityContent(state: state, staleDate: nil), pushType: nil)
+        }
+    }
+
+    /// A real alarm (rings in silent mode too) on iOS 26; otherwise, or for vibration only, a notification.
+    private func ring(at date: Date, title: String, body: String, then action: String?) async {
+        guard date > .now else { return }
+        #if canImport(AlarmKit)
+        if #available(iOS 26.0, *), sound != .vibrate {
+            let manager = AlarmManager.shared
+            if manager.authorizationState == .notDetermined { _ = try? await manager.requestAuthorization() }
+            if manager.authorizationState == .authorized {
+                let alert = AlarmPresentation.Alert(title: LocalizedStringResource(stringLiteral: title),
+                                                    stopButton: AlarmButton(text: "Tamam", textColor: .black, systemImageName: "checkmark"))
+                let attributes = AlarmAttributes<GymMeta>(presentation: AlarmPresentation(alert: alert), metadata: GymMeta(), tintColor: accent)
+                var alertSound = AlertConfiguration.AlertSound.default
+                if let file = sound.file { alertSound = .named(file) }
+                var stop: (any LiveActivityIntent)?
+                if let action { stop = GymIntent(action) }
+                let configuration = AlarmManager.AlarmConfiguration<GymMeta>(
+                    countdownDuration: nil, schedule: .fixed(date), attributes: attributes,
+                    stopIntent: stop, sound: alertSound)
+                let id = UUID()
+                if (try? await manager.schedule(id: id, configuration: configuration)) != nil {
+                    session?.alarms.append(id)
+                    return
+                }
+            }
+        }
+        #endif
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = sound.file.map { UNNotificationSound(named: UNNotificationSoundName($0)) } ?? .default
+        content.userInfo = ["ygwb": true]
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, date.timeIntervalSinceNow), repeats: false)
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "ygwb|\(Int(date.timeIntervalSince1970))", content: content, trigger: trigger))
+    }
+
+    private func clearAlarms() async {
+        #if canImport(AlarmKit)
+        if #available(iOS 26.0, *) {
+            for id in session?.alarms ?? [] { try? AlarmManager.shared.cancel(id: id) }
+        }
+        #endif
+        session?.alarms = []
+        let center = UNUserNotificationCenter.current()
+        let pending = await center.pendingNotificationRequests()
+        center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { $0.hasPrefix("ygwb|") })
+    }
+}
+
+// MARK: - YGWB screen
+
+struct GymSheet: View {
+    @EnvironmentObject private var board: Board
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var gym = Gym.shared
+    @AppStorage("ygwb.sport") private var sportMode = true
+    @AppStorage("ygwb.program") private var programText = ""
+    @AppStorage("ygwb.defaultRest") private var defaultRest = 90
+    @AppStorage("ygwb.work") private var work = 50
+    @AppStorage("ygwb.rest") private var rest = 10
+    @State private var exercises: [Exercise] = []
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let s = gym.session { running(s) } else { setup }
+                Section {
+                    Picker("Alarm sesi", selection: $gym.sound) {
+                        ForEach(Gym.Sound.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                } footer: {
+                    Text(gym.sound == .vibrate ? "Titreşim modunda süre bitince sessiz bir bildirim gelir; telefon titrer."
+                         : "Süre bitince gerçek alarm çalar, telefon sessizdeyken bile.")
+                }
+            }
+            .navigationTitle("YGWB").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Kapat") { dismiss() } } }
+            .task { await gym.refresh() }
+            .onAppear { exercises = WorkoutText.parse(programText, defaultRest: defaultRest) }
+        }
+    }
+
+    // MARK: Setup
+
+    @ViewBuilder private var setup: some View {
+        Section {
+            Picker("Mod", selection: $sportMode) {
+                Text("🏋️ Spor").tag(true)
+                Text("📚 Ders").tag(false)
+            }.pickerStyle(.segmented)
+        } footer: { Text("You Gotta Work B.tch 💅") }
+        if sportMode {
+            Section {
+                TextField("Programını yapıştır ya da yaz\nör. Bench press 4x10 90 sn", text: $programText, axis: .vertical)
+                    .lineLimit(3...8)
+                    .onChange(of: programText) { _, text in exercises = WorkoutText.parse(text, defaultRest: defaultRest) }
+                PasteButton(payloadType: String.self) { strings in
+                    programText = strings.joined(separator: "\n")
+                }
+            } header: { Text("Program") } footer: { Text("Her satır bir hareket. “4x10”, “90 sn”, “1.5 dk” gibi yazılanları ayırırım. Program boşsa setleri sen sayarsın.") }
+            Section("Varsayılan mola") {
+                restChips(selection: defaultRest) { defaultRest = $0; exercises = WorkoutText.parse(programText, defaultRest: $0) }
+                Stepper("Elle: \(WorkoutText.restTitle(defaultRest))", value: $defaultRest, in: 10...600, step: 15)
+            }
+            if !exercises.isEmpty {
+                Section("Hareketler") {
+                    ForEach($exercises) { $ex in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(ex.name).font(.headline)
+                            HStack {
+                                Stepper("\(ex.sets) set\(ex.reps.isEmpty ? "" : " × " + ex.reps)", value: $ex.sets, in: 1...20)
+                            }
+                            Menu {
+                                ForEach(WorkoutText.restChoices, id: \.self) { sec in Button(WorkoutText.restTitle(sec)) { ex.rest = sec } }
+                            } label: { Label("Mola: \(WorkoutText.restTitle(ex.rest))", systemImage: "timer") }.font(.subheadline)
+                        }
+                    }
+                    .onDelete { exercises.remove(atOffsets: $0) }
+                }
+            }
+            Section {
+                bigButton("Antrenmana başla") { Task { await gym.startSport(exercises, defaultRest: defaultRest) } }
+            }
+        } else {
+            Section("Çalışma / mola") {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 90))], spacing: 8) {
+                    ForEach(WorkoutText.studyChoices.indices, id: \.self) { i in
+                        let pair = WorkoutText.studyChoices[i]
+                        let on = work == pair.0 && rest == pair.1
+                        Button { work = pair.0; rest = pair.1 } label: {
+                            Text("\(pair.0) / \(pair.1)").font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical, 10)
+                                .foregroundStyle(on ? Color.black : Color.primary)
+                                .background(on ? accent : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
+                        }.buttonStyle(.plain)
+                    }
+                }.padding(.vertical, 4)
+                Stepper("Çalışma: \(work) dk", value: $work, in: 5...240, step: 5)
+                Stepper("Mola: \(rest) dk", value: $rest, in: 1...60)
+            }
+            Section {
+                bigButton("Derse başla") { Task { await gym.startStudy(work: work, rest: rest) } }
+            } footer: { Text("Süre bitince alarm çalar. COOLDOWN’a basınca mola başlar; basmazsan sayaç fazla çalışmayı saymaya devam eder.") }
+        }
+    }
+
+    // MARK: Running
+
+    @ViewBuilder private func running(_ s: Gym.Session) -> some View {
+        Section {
+            VStack(spacing: 10) {
+                if s.sport {
+                    if let ex = gym.current {
+                        Text(ex.name).font(.title2.bold())
+                        Text("Set \(s.set)/\(ex.sets)" + (ex.reps.isEmpty ? "" : " · \(ex.reps) tekrar")).font(.headline).foregroundStyle(.secondary)
+                    } else {
+                        Text("Set \(s.set)").font(.title2.bold())
+                    }
+                } else {
+                    Text(s.resting ? "Mola" : "Ders · \(s.round). tur").font(.title2.bold())
+                    Text("\(s.work) dk çalış · \(s.rest) dk mola").font(.subheadline).foregroundStyle(.secondary)
+                }
+                let anchor = s.resting ? (s.restEnd ?? .now) : (s.sport ? s.phaseStart : (s.workEnd ?? .now))
+                Text(anchor, style: .timer).font(.system(size: 64, weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(s.resting ? Color.cyan : accent)
+                Text(s.resting ? "Mola geri sayımı" : (s.sport ? "Set süresi" : ((s.workEnd ?? .distantFuture) < .now ? "Süre doldu, fazla çalışma" : "Kalan süre")))
+                    .font(.caption).foregroundStyle(.secondary)
+                Button {
+                    Task { if s.resting { await gym.work() } else { await gym.cooldown() } }
+                } label: {
+                    Text(s.resting ? "BAŞLA" : "COOLDOWN").font(.title.weight(.black)).foregroundStyle(.black)
+                        .frame(maxWidth: .infinity).padding(.vertical, 28)
+                        .background(s.resting ? Color.cyan : accent, in: RoundedRectangle(cornerRadius: 24))
+                }.buttonStyle(.plain)
+            }.frame(maxWidth: .infinity).padding(.vertical, 8)
+        }
+        if s.sport, !s.exercises.isEmpty {
+            Section("Program") {
+                ForEach(Array(s.exercises.enumerated()), id: \.element.id) { i, ex in
+                    HStack {
+                        Image(systemName: i < s.index ? "checkmark.circle.fill" : (i == s.index ? "play.circle.fill" : "circle"))
+                            .foregroundStyle(i <= s.index ? accent : .secondary)
+                        Text(ex.name)
+                        Spacer()
+                        Text("\(ex.sets)×\(ex.reps.isEmpty ? "?" : ex.reps) · \(WorkoutText.restTitle(ex.rest))").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        Section {
+            Button("Bitir", role: .destructive) { Task { await gym.finish() } }
+        } footer: { Text("Kart bildirim merkezinde durur; COOLDOWN’a oradan da basabilirsin.") }
+    }
+
+    private func restChips(selection: Int, choose: @escaping (Int) -> Void) -> some View {
+        HStack(spacing: 6) {
+            ForEach(WorkoutText.restChoices, id: \.self) { sec in
+                Button { choose(sec) } label: {
+                    Text(WorkoutText.restTitle(sec)).font(.footnote.bold()).frame(maxWidth: .infinity).padding(.vertical, 8)
+                        .foregroundStyle(selection == sec ? Color.black : Color.primary)
+                        .background(selection == sec ? accent : Color(.tertiarySystemFill), in: Capsule())
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func bigButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.headline).foregroundStyle(.black).frame(maxWidth: .infinity).padding(.vertical, 8)
+        }.listRowBackground(accent)
     }
 }

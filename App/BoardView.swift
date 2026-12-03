@@ -44,7 +44,7 @@ struct ForgotApp: App {
                     if let scene = Demo.scene { if scene == "calendar" { board.tab = 1 } else { board.quickAction = scene } }
                 }
                 .onChange(of: phase) { _, value in
-                    if value == .active { board.load() }
+                    if value == .active { board.load(); Task { await Gym.shared.refresh() } }
                 }
         }
     }
@@ -69,6 +69,7 @@ struct BoardView: View {
     @State private var showTour = false
     @State private var showGames = false
     @State private var showExit = false
+    @State private var showGym = false
     @State private var showCycle = false
     @State private var clearing = false
     @State private var viewingPhoto: PhotoBox?
@@ -94,6 +95,7 @@ struct BoardView: View {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                         tile("Liste", "list.bullet.rectangle.fill") { newNote = NoteList() }
                         tile("Çıkış kontrolü", "key.fill") { showExit = true }
+                        tile("YGWB", "dumbbell.fill") { showGym = true }
                         tile("Rutin", "repeat") {
                             // A routine is pinned until done; no time and no nagging unless chosen.
                             var item = Reminder()
@@ -204,6 +206,8 @@ struct BoardView: View {
             .sheet(item: $newDeadline) { DeadlineEditor(deadline: $0) }
             .sheet(isPresented: $showGames) { GamesHub().environmentObject(board) }
             .sheet(isPresented: $showExit) { ExitSheet().environmentObject(board) }
+            .sheet(isPresented: $showGym) { GymSheet().environmentObject(board) }
+            .onChange(of: board.openGym, initial: true) { _, open in if open { showGym = true; board.openGym = false } }
             .onChange(of: board.openExit, initial: true) { _, open in if open { showExit = true; board.openExit = false } }
             .sheet(isPresented: $showCycle, onDismiss: { board.cycleChanged() }) { CycleScreen().environmentObject(board) }
             .fullScreenCover(item: $viewingPhoto) { box in PhotoViewer(image: box.image) }

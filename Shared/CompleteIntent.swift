@@ -18,3 +18,19 @@ struct CompleteIntent: LiveActivityIntent {
         return .result()
     }
 }
+
+/// YGWB card buttons: "cooldown" starts the rest, "work" ends it early, "finish" stops the session.
+struct GymIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "YGWB"
+    @Parameter(title: "Eylem") var action: String
+    init() {}
+    init(_ action: String) { self.action = action }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        #if MAIN_APP
+        await Gym.shared.perform(action)
+        #endif
+        return .result()
+    }
+}

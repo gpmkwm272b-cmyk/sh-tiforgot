@@ -19,6 +19,7 @@ final class Board: ObservableObject {
     @Published private(set) var deadlines: [Deadline] = []
     @Published var openedDeadline: UUID?
     @Published var openExit = false
+    @Published var openGym = false
     @Published var cycle = CycleStore.read()
     /// The last reason the day card could not be shown (also listed in Settings).
     @Published private(set) var cardProblem: String?
@@ -94,6 +95,11 @@ final class Board: ObservableObject {
     }
 
     func handle(_ response: UNNotificationResponse) async {
+        if response.notification.request.content.userInfo["ygwb"] != nil {
+            tab = 0
+            openGym = true
+            return
+        }
         if response.notification.request.content.userInfo["exit"] != nil {
             tab = 0
             openExit = true
