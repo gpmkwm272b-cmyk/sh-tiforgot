@@ -240,6 +240,17 @@ struct BackupFile: Codable {
     var deadlines: [Deadline]? = nil
     var cycle: CycleLog? = nil
     var exit: ExitCheck? = nil
+    var alarms: [Wake.Entry]? = nil
+    var places: [Place]? = nil
+    /// YGWB settings: program text, default rest, study times and alarm sound.
+    var ygwb: [String: String]? = nil
+
+    static let ygwbKeys = ["ygwb.program", "ygwb.defaultRest", "ygwb.work", "ygwb.rest", "ygwb.sound", "ygwb.sport"]
+    static func currentYGWB() -> [String: String] {
+        var out: [String: String] = [:]
+        for key in ygwbKeys { if let value = UserDefaults.standard.object(forKey: key) { out[key] = "\(value)" } }
+        return out
+    }
 }
 
 struct BackupDocument: FileDocument {
@@ -256,7 +267,8 @@ struct BackupDocument: FileDocument {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        return BackupDocument(data: try encoder.encode(BackupFile(items: try Archive.read(), calendar: try CalendarPreferences.read(), notes: try? NoteStore.read(), deadlines: DeadlineStore.read(), cycle: CycleStore.read(), exit: ExitStore.read())))
+        return BackupDocument(data: try encoder.encode(BackupFile(items: try Archive.read(), calendar: try CalendarPreferences.read(), notes: try? NoteStore.read(), deadlines: DeadlineStore.read(), cycle: CycleStore.read(), exit: ExitStore.read(),
+                                                                          alarms: Wake.list(), places: SavedPlaces.all(), ygwb: BackupFile.currentYGWB())))
     }
 
     static func restore(from url: URL) throws -> Int {
@@ -308,6 +320,25 @@ struct BackupDocument: FileDocument {
             if !current.timeOn && exit.timeOn { current.timeOn = true; current.hour = exit.hour; current.minute = exit.minute; current.days = exit.days }
             try ExitStore.write(current)
         }
+        if let places = backup.places {
+            var current = SavedPlaces.all()
+            current += places.filter { p in !current.contains { $0.id == p.id || $0.name == p.name } }
+            SavedPlaces.save(current)
+        }
+        if let ygwb = backup.ygwb {
+            let defaults = UserDefaults.standard
+            for (key, value) in ygwb where BackupFile.ygwbKeys.contains(key) && defaults.object(forKey: key) == nil {
+                if let number = Int(value) { defaults.set(number, forKey: key) }
+                else if value == "1" || value == "0" { defaults.set(value == "1", forKey: key) }
+                else { defaults.set(value, forKey: key) }
+            }
+        }
+        if let alarms = backup.alarms {
+            // Alarms are set up again on the phone; ones already set are skipped.
+            let known = Set(Wake.list().map(\.id))
+            let missing = alarms.filter { !known.contains($0.id) && (!$0.days.isEmpty || ($0.date ?? .distantPast) > .now) }
+            Task { for entry in missing { try? await Wake.schedule(entry) } }
+        }
         return backup.items.count + backup.calendar.annual.count
     }
 }
@@ -348,6 +379,8 @@ struct SettingsSheet: View {
                         catch { note = "Yedek hazırlanamadı. " + error.localizedDescription }
                     } label: { Label("Yedek al", systemImage: "square.and.arrow.up") }
                     Button { importing = true } label: { Label("Yedeği geri yükle", systemImage: "square.and.arrow.down") }
+                    Toggle("Pazar akşamı yedek hatırlat", isOn: Binding(get: { board.calendarPrefs.backupReminder != false },
+                                                                       set: { on in board.changeCalendar { $0.backupReminder = on ? nil : false } }))
                 } header: { Text("Yedekleme") } footer: {
                     Text("Görevlerin, rutinlerin, listelerin, deadline’ların, yıllık günlerin ve regl kayıtların tek bir dosyaya kaydedilir. Dosyayı kimseyle paylaşma. Dosyayı iCloud Drive’a koyarsan uygulamayı silsen bile geri yükleyebilirsin. Geri yükleme mevcut kayıtları silmez, eksikleri ekler.")
                 }
@@ -614,6 +647,7 @@ final class LocationGrabber: NSObject, ObservableObject, CLLocationManagerDelega
     override init() { super.init(); manager.delegate = self }
 
     func ask() { if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() } }
+    var status: CLAuthorizationStatus { manager.authorizationStatus }
 
     func current() async -> CLLocation? {
         let status = manager.authorizationStatus
@@ -653,18 +687,26 @@ struct PlacePicker: View {
     @State private var results: [MKMapItem] = []
     @State private var busy = false
     @State private var note: String?
+    @State private var renaming: Place?
+    @State private var newTitle = ""
 
     var body: some View {
         NavigationStack {
             Form {
                 if !places.isEmpty {
-                    Section("Kayıtlı yerler") {
+                    Section {
                         ForEach(places) { place in
                             Button { choose(place); dismiss() } label: {
                                 Label(place.name, systemImage: icon(place.name)).foregroundStyle(.primary)
                             }
+                            .contextMenu {
+                                Button { renaming = place; newTitle = place.name } label: { Label("Adını değiştir", systemImage: "pencil") }
+                            }
+                            .swipeActions(edge: .leading) {
+                                Button { renaming = place; newTitle = place.name } label: { Label("Adı", systemImage: "pencil") }.tint(accent)
+                            }
                         }.onDelete { offsets in places.remove(atOffsets: offsets); SavedPlaces.save(places) }
-                    }
+                    } header: { Text("Kayıtlı yerler") } footer: { Text("Adını değiştirmek için sağa kaydır ya da uzun bas; silmek için sola kaydır.") }
                 }
                 Section {
                     TextField("Yer adı (ör. Ev, İş, Spor salonu)", text: $newName)
@@ -703,6 +745,18 @@ struct PlacePicker: View {
             }
             .navigationTitle("Yer seç").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } } }
+            .alert("Yerin adı", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+                TextField("Ad", text: $newTitle)
+                Button("Kaydet") {
+                    let name = newTitle.trimmingCharacters(in: .whitespaces)
+                    if let place = renaming, !name.isEmpty, let i = places.firstIndex(where: { $0.id == place.id }) {
+                        places[i].name = name
+                        SavedPlaces.save(places)
+                    }
+                    renaming = nil
+                }
+                Button("Vazgeç", role: .cancel) { renaming = nil }
+            }
             .onAppear { grabber.ask() }
         }
     }
@@ -3796,7 +3850,23 @@ struct ExitSheet: View {
     @State private var check = ExitStore.read()
     @State private var newItem = ""
     @State private var pickingPlace = false
+    @StateObject private var location = LocationGrabber()
     private let weekOrder = [2, 3, 4, 5, 6, 7, 1]
+
+    /// Leaving a place can only be noticed with location access; say so instead of failing silently.
+    @ViewBuilder private var locationWarning: some View {
+        if check.enabled, check.place != nil, location.status != .authorizedWhenInUse, location.status != .authorizedAlways {
+            Section {
+                Label(location.status == .notDetermined ? "Konum izni gerekiyor" : "Konum izni kapalı, evden çıkınca soramam",
+                      systemImage: "location.slash.fill").foregroundStyle(.orange)
+                if location.status == .notDetermined {
+                    Button("Konum iznini ver") { location.ask() }
+                } else if let url = URL(string: UIApplication.openSettingsURLString) {
+                    Link("Ayarlar’da “Uygulamayı Kullanırken”i seç", destination: url)
+                }
+            }
+        }
+    }
     private let letters = [1: "P", 2: "P", 3: "S", 4: "Ç", 5: "P", 6: "C", 7: "C"]
 
     var body: some View {
@@ -3842,6 +3912,7 @@ struct ExitSheet: View {
                 } header: { Text("Ayrılınca sor") } footer: {
                     Text("iOS konumu tasarruflu izlediği için bildirim genelde çemberden çıktıktan 1–3 dakika sonra gelir. Küçük çember daha erken haber verir ama ara sıra kaçırabilir.")
                 }
+                locationWarning
 
                 Section {
                     Toggle("Belli saatte de sor", isOn: Binding(get: { check.timeOn }, set: { check.timeOn = $0; save() })).tint(accent)
@@ -3930,6 +4001,7 @@ final class Gym: ObservableObject {
         var rest = 10
         var round = 1
         var alarms: [UUID] = []
+        var setsDone: Int? = nil
     }
 
     @Published private(set) var session: Session? {
@@ -3983,6 +4055,7 @@ final class Gym: ObservableObject {
         s = session ?? s
         let now = Date()
         if s.sport {
+            s.setsDone = (s.setsDone ?? 0) + 1
             let restSeconds = s.exercises.indices.contains(s.index) ? s.exercises[s.index].rest : s.defaultRest
             if s.exercises.indices.contains(s.index) {
                 if s.set < s.exercises[s.index].sets { s.set += 1 } else { s.index += 1; s.set = 1 }
@@ -4027,9 +4100,49 @@ final class Gym: ObservableObject {
     }
 
     func finish() async {
+        if let s = session {
+            let minutes = Int(Date().timeIntervalSince(s.started) / 60)
+            if minutes >= 1 { record(Record(date: s.started, sport: s.sport, minutes: minutes, sets: s.setsDone ?? 0)) }
+        }
         await clearAlarms()
         session = nil
         for card in Activity<GymCard>.activities { await card.end(nil, dismissalPolicy: .immediate) }
+    }
+
+    // MARK: History
+
+    struct Record: Codable, Equatable {
+        var date: Date
+        var sport: Bool
+        var minutes: Int
+        var sets: Int
+    }
+
+    @Published private(set) var history: [Record] = {
+        guard let data = UserDefaults.standard.data(forKey: "ygwb.history") else { return [] }
+        return (try? JSONDecoder().decode([Record].self, from: data)) ?? []
+    }()
+
+    private func record(_ r: Record) {
+        history = Array((history + [r]).suffix(300))
+        UserDefaults.standard.set(try? JSONEncoder().encode(history), forKey: "ygwb.history")
+    }
+
+    /// "Bu hafta: 4 antrenman (62 set) · 3 sa 20 dk ders" for the week starting Monday.
+    var weekSummary: String? {
+        let cal = TurkeyCalendar.cal
+        guard let weekStart = cal.dateInterval(of: .weekOfYear, for: .now)?.start else { return nil }
+        let week = history.filter { $0.date >= weekStart }
+        guard !week.isEmpty else { return nil }
+        let workouts = week.filter(\.sport)
+        let study = week.filter { !$0.sport }.map(\.minutes).reduce(0, +)
+        var parts: [String] = []
+        if !workouts.isEmpty {
+            let sets = workouts.map(\.sets).reduce(0, +)
+            parts.append("\(workouts.count) antrenman" + (sets > 0 ? " (\(sets) set)" : ""))
+        }
+        if study > 0 { parts.append((study >= 60 ? "\(study / 60) sa \(study % 60) dk" : "\(study) dk") + " ders") }
+        return "Bu hafta: " + parts.joined(separator: " · ")
     }
 
     /// Catches up after time passed with the app closed (a rest that already ended).
@@ -4163,7 +4276,7 @@ struct GymSheet: View {
                 Text("🏋️ Spor").tag(true)
                 Text("📚 Ders").tag(false)
             }.pickerStyle(.segmented)
-        } footer: { Text("You Gotta Work B.tch 💅") }
+        } footer: { Text(gym.weekSummary.map { $0 + " 💅" } ?? "You Gotta Work B.tch 💅") }
         if sportMode {
             Section {
                 TextField("Programını yapıştır ya da yaz\nör. Bench press 4x10 90 sn", text: $programText, axis: .vertical)

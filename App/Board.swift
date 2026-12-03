@@ -20,6 +20,7 @@ final class Board: ObservableObject {
     @Published var openedDeadline: UUID?
     @Published var openExit = false
     @Published var openGym = false
+    @Published var openSettings = false
     @Published var cycle = CycleStore.read()
     /// The last reason the day card could not be shown (also listed in Settings).
     @Published private(set) var cardProblem: String?
@@ -114,6 +115,11 @@ final class Board: ObservableObject {
     }
 
     func handle(_ response: UNNotificationResponse) async {
+        if response.notification.request.content.userInfo["backup"] != nil {
+            tab = 0
+            openSettings = true
+            return
+        }
         if response.notification.request.content.userInfo["ygwb"] != nil {
             tab = 0
             openGym = true
@@ -328,6 +334,22 @@ extension Board {
                 return nil
             }
             WidgetCenter.shared.reloadAllTimelines()
+            refresh()
+        } catch { message = error.localizedDescription }
+    }
+
+    /// Routines still on the old Rutin-button default: important, every 30 minutes.
+    var oldNaggingRoutines: [Reminder] {
+        items.filter { $0.repeats != nil && !$0.done && $0.important && $0.minutes == 30 && $0.pinned == true }
+    }
+
+    /// Turns the repeat reminders off for those routines (they stay pinned and keep their time).
+    func stopNagging(_ ids: Set<UUID>) {
+        do {
+            items = try Archive.change { all in
+                for i in all.indices where ids.contains(all[i].id) { all[i].important = false }
+                return nil
+            }
             refresh()
         } catch { message = error.localizedDescription }
     }

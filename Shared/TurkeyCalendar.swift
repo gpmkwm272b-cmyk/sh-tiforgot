@@ -13,6 +13,8 @@ struct CalendarPreferences: Codable, Equatable {
     var overrides: [String: Bool] = [:]
     /// When routines without a set time start each day (minutes after midnight; nil = midnight).
     var dayStart: Int?
+    /// Weekly "back up" reminder on Sunday evening (nil = on).
+    var backupReminder: Bool?
 }
 
 extension Reminder {

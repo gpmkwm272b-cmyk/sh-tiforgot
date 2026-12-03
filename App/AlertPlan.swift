@@ -347,10 +347,23 @@ extension AlertPlan {
                 }
                 return out
             }()
+            // Everything lives only on this phone: a quiet weekly nudge to save a backup.
+            let backupRequests: [UNNotificationRequest] = {
+                guard preferences.backupReminder != false else { return [] }
+                let content = UNMutableNotificationContent()
+                content.title = "💾 Haftalık yedek"
+                content.body = "Kayıtların sadece bu telefonda. Ayarlar’dan bir yedek alıp iCloud Drive’a koy."
+                content.interruptionLevel = .passive
+                content.userInfo = ["backup": true]
+                var when = DateComponents(hour: 20, minute: 0, weekday: 1)
+                when.calendar = TurkeyCalendar.cal
+                when.timeZone = TurkeyCalendar.cal.timeZone
+                return [UNNotificationRequest(identifier: "backup|weekly", content: content, trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: true))]
+            }()
             let places = Array(placesAll.prefix(10))
             let noteNotices = Array(noteNoticesAll.prefix(6))
             let deadlineRequests = Array(deadlineSoonest.prefix(8))
-            let extrasCount = places.count + noteNotices.count + deadlineRequests.count + cycleRequests.count + routineRequests.count + exitRequests.count + (parkRequest == nil ? 0 : 1)
+            let extrasCount = places.count + noteNotices.count + deadlineRequests.count + cycleRequests.count + routineRequests.count + exitRequests.count + backupRequests.count + (parkRequest == nil ? 0 : 1)
             let budget = max(16, 64 - extrasCount)
             let taskPlan = make(items, now: now, capacity: budget)
             var seen: Set<UUID> = []
@@ -368,6 +381,14 @@ extension AlertPlan {
                 guard let id = $0.request.content.userInfo["task"] as? String, !active.contains(id) else { return nil }
                 return $0.request.identifier
             })
+            // When today's untimed routines are all done, the morning list has nothing left to say.
+            let routinesLeft = items.contains {
+                $0.allDay == true && $0.pinned == true && !$0.done && $0.repeats != nil
+                    && TurkeyCalendar.cal.startOfDay(for: $0.start) <= TurkeyCalendar.cal.startOfDay(for: now)
+            }
+            if !routinesLeft {
+                center.removeDeliveredNotifications(withIdentifiers: delivered.map(\.request.identifier).filter { $0.hasPrefix("routines|") })
+            }
             let permission = await center.notificationSettings().authorizationStatus
             let allowed = [.authorized, .provisional, .ephemeral].contains(permission)
             let pending = await center.pendingNotificationRequests()
@@ -379,7 +400,7 @@ extension AlertPlan {
                 wanted.append(contentsOf: noteNotices.map(\.key))
                 if let parkRequest { wanted.append(parkRequest.identifier) }
                 wanted.append(contentsOf: deadlineRequests.map(\.identifier))
-                wanted.append(contentsOf: (cycleRequests + routineRequests + exitRequests).map(\.identifier))
+                wanted.append(contentsOf: (cycleRequests + routineRequests + exitRequests + backupRequests).map(\.identifier))
             }
             let desired = Set(wanted)
             // Wake-up alarms and YGWB timers manage their own notifications; leave them alone.
@@ -394,7 +415,7 @@ extension AlertPlan {
                 }
                 if let parkRequest, !installed.contains(parkRequest.identifier) { try? await center.add(parkRequest) }
                 for request in deadlineRequests where !installed.contains(request.identifier) { try? await center.add(request) }
-                for request in cycleRequests + routineRequests + exitRequests where !installed.contains(request.identifier) { try? await center.add(request) }
+                for request in cycleRequests + routineRequests + exitRequests + backupRequests where !installed.contains(request.identifier) { try? await center.add(request) }
                 for notice in noteNotices where !installed.contains(notice.key) {
                     do { try await center.add(notice.request()) } catch { failed.append(notice.note.title) }
                 }

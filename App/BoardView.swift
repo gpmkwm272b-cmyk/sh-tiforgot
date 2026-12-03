@@ -70,6 +70,11 @@ struct BoardView: View {
     @State private var showGames = false
     @State private var showExit = false
     @State private var showGym = false
+    @AppStorage("askedOldNag") private var askedOldNag = false
+    private var oldNagMessage: String {
+        let names = board.oldNaggingRoutines.map(\.title).joined(separator: ", ")
+        return "Eski varsayılanla eklenen rutinlerin Yapıldı diyene kadar 30 dakikada bir hatırlatıyor: \(names). Kapatırsam bildirim merkezinde sabit kalırlar ama tekrar tekrar çalmazlar."
+    }
     @State private var showCycle = false
     @State private var clearing = false
     @State private var viewingPhoto: PhotoBox?
@@ -208,6 +213,17 @@ struct BoardView: View {
                         .padding(.horizontal, 16).padding(.bottom, 8)
                 }
             }
+            .alert("30 dakikada bir hatırlatan rutinler", isPresented: Binding(
+                get: { !askedOldNag && board.message == nil && !board.oldNaggingRoutines.isEmpty },
+                set: { if !$0 { askedOldNag = true } })) {
+                Button("Tekrarları kapat") {
+                    board.stopNagging(Set(board.oldNaggingRoutines.map(\.id)))
+                    askedOldNag = true
+                }
+                Button("Kalsın", role: .cancel) { askedOldNag = true }
+            } message: {
+                Text(oldNagMessage)
+            }
             .sheet(isPresented: $showWake) { WakeSheet() }
             .sheet(isPresented: $showPark, onDismiss: { park = ParkStore.read() }) { ParkSheet() }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in park = ParkStore.read() }
@@ -241,6 +257,7 @@ struct BoardView: View {
                 }
             }
             .sheet(isPresented: $showSettings, onDismiss: { board.cycleChanged() }) { SettingsSheet().environmentObject(board) }
+            .onChange(of: board.openSettings, initial: true) { _, open in if open { showSettings = true; board.openSettings = false } }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { showTour = true } label: { Image(systemName: "questionmark.circle.fill").foregroundStyle(.secondary) }.accessibilityLabel("Nasıl kullanılır")
