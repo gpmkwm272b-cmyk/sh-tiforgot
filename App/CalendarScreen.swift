@@ -86,7 +86,7 @@ struct CalendarScreen: View {
                                     .foregroundStyle(item.done ? accent : Color.secondary)
                                 Text(item.title).foregroundStyle(.primary).strikethrough(item.done)
                                 Spacer()
-                                Text(item.eventTime, style: .time).foregroundStyle(.secondary)
+                                Text(item.allDay == true ? "Gün boyu" : item.eventTime.formatted(date: .omitted, time: .shortened)).foregroundStyle(.secondary)
                             }
                         }.disabled(item.done)
                     }

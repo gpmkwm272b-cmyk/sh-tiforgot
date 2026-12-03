@@ -348,6 +348,8 @@ struct BoardView: View {
                 // "her gün vitamin": no time given, so it stays pinned all day without a timed alert.
                 item.allDay = true
                 item.start = TurkeyCalendar.cal.startOfDay(for: .now)
+                // "önemli" without a time nags from 09.00, not from midnight.
+                if item.important { item.alertAt = TurkeyCalendar.cal.date(bySettingHour: 9, minute: 0, second: 0, of: item.start) }
                 if !item.title.isEmpty {
                     quickTitle = ""; quickFocused = false
                     do { try board.save(item) } catch { board.message = error.localizedDescription }

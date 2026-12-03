@@ -242,3 +242,4 @@ precondition(program.map(\.sets) == [4, 3, 3, 3] && program.map(\.rest) == [90, 
 precondition(program[2].reps == "45 sn" && program[0].reps == "10", "reps \(program.map(\.reps))")
 precondition(WorkoutText.restTitle(90) == "1,5 dk" && WorkoutText.restTitle(45) == "45 sn")
 print("YGWB program okuma doğrulandı.")
+precondition(stableHash("Anahtar,Cüzdan") == stableHash("Anahtar,Cüzdan") && stableHash("a") != stableHash("b"))

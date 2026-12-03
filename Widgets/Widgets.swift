@@ -92,7 +92,7 @@ struct ListFace: View {
                         Text(item.title).font(.caption.weight(.medium)).lineLimit(1)
                         Spacer(minLength: 0)
                         if family != .systemSmall {
-                            Text(item.eventTime, style: .time).font(.caption2).foregroundStyle(.secondary)
+                            Text(item.allDay == true ? "Gün boyu" : item.eventTime.formatted(date: .omitted, time: .shortened)).font(.caption2).foregroundStyle(.secondary)
                         }
                     }
                 }

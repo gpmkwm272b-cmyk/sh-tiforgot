@@ -11,6 +11,8 @@ struct CompleteIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         #if MAIN_APP
         if let id = UUID(uuidString: identifier) {
+            // The app may have been launched just for this tap: read settings and tasks first.
+            Board.shared.load()
             try Board.shared.complete(id)
             await Board.shared.settle()
         }

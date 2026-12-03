@@ -74,7 +74,7 @@ struct PlaceNotice {
 struct NoteNotice {
     let note: NoteList
     var key: String {
-        var parts = ["note", note.id.uuidString, note.title, String(note.body.hashValue)]
+        var parts = ["note", note.id.uuidString, note.title, stableHash(note.body)]
         if let at = note.remindAt { parts.append(String(Int(at.timeIntervalSince1970))) }
         if let place = note.place { parts += [place.id.uuidString, (note.onLeave ?? false) ? "leave" : "arrive"] }
         return parts.joined(separator: "|")
@@ -318,7 +318,7 @@ extension AlertPlan {
                 let check = ExitStore.read()
                 guard check.enabled, !check.items.isEmpty else { return [] }
                 let summary = check.items.map { $0 == ExitCheck.phone ? "Telefon (bunu okuyorsan tamamdır 😌)" : $0 }.joined(separator: " · ")
-                let tag = String((check.items.joined(separator: ",") + "\(check.radius)").hashValue)
+                let tag = stableHash(check.items.joined(separator: ",") + "\(check.radius)")
                 func content() -> UNMutableNotificationContent {
                     let c = UNMutableNotificationContent()
                     c.title = "🔑 Bir şey unutmadın mı?"
@@ -382,7 +382,10 @@ extension AlertPlan {
                 wanted.append(contentsOf: (cycleRequests + routineRequests + exitRequests).map(\.identifier))
             }
             let desired = Set(wanted)
-            center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { !desired.contains($0) })
+            // Wake-up alarms and YGWB timers manage their own notifications; leave them alone.
+            center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter {
+                !desired.contains($0) && !$0.hasPrefix("wake|") && !$0.hasPrefix("ygwb|")
+            })
             let installed = Set(pending.map(\.identifier))
             var failed: [String] = []
             if allowed {

@@ -879,3 +879,11 @@ enum WorkoutText {
         return out
     }
 }
+
+/// A hash that stays the same across launches (Swift's hashValue changes every run), for
+/// notification identifiers that must not change unless their content does.
+func stableHash(_ text: String) -> String {
+    var h: UInt64 = 0xcbf29ce484222325
+    for byte in text.utf8 { h = (h ^ UInt64(byte)) &* 0x100000001b3 }
+    return String(h, radix: 36)
+}

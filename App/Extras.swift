@@ -374,9 +374,25 @@ struct AddTaskIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let parsed = QuickParse(text)
+        Board.shared.load()
         var item = Reminder()
         item.title = parsed.title.isEmpty ? text : parsed.title
         item.start = parsed.date ?? .now
+        // Same rules as typing it on the home screen: "her gün", "sabitle", "önemli".
+        item.important = parsed.important
+        item.repeats = parsed.repeats
+        item.pinned = parsed.pinned ? true : nil
+        if parsed.repeats != nil {
+            item.kind = .other
+            item.pinned = true
+            item.minutes = 30
+            if parsed.date == nil {
+                let cal = TurkeyCalendar.cal
+                item.allDay = true
+                item.start = cal.startOfDay(for: .now)
+                if item.important { item.alertAt = cal.date(bySettingHour: 9, minute: 0, second: 0, of: item.start) }
+            }
+        }
         try Board.shared.save(item)
         await Board.shared.settle()
         if let date = parsed.date {
@@ -3942,26 +3958,23 @@ final class Gym: ObservableObject {
 
     /// Ends the rest (early, or when its alarm is stopped).
     func work() async {
-        guard var s = session, s.resting else { return }
+        guard session?.resting == true else { return }
         let now = Date()
+        let early = now < (session?.restEnd ?? now)
+        // Rest cut short: its alarm (and, in study, the next block's alarm) must not ring.
+        if early { await clearAlarms() }
+        guard var s = session else { return }
         s.resting = false
-        s.phaseStart = min(now, s.restEnd ?? now)
+        s.phaseStart = early ? now : (s.restEnd ?? now)
+        s.restEnd = nil
         if !s.sport {
             s.round += 1
-            if now < (s.restEnd ?? now) {
-                // Rest cut short: move the next work block's end forward.
-                session = s
-                await clearAlarms()
-                s = session ?? s
-                s.workEnd = now.addingTimeInterval(Double(s.work * 60))
-                session = s
-                await ring(at: s.workEnd!, title: "📚 Çalışma bitti", body: "Mola için COOLDOWN’a bas.", then: nil)
-            }
+            if early { s.workEnd = now.addingTimeInterval(Double(s.work * 60)) }
         }
-        s = session ?? s
-        s.resting = false
-        s.restEnd = nil
         session = s
+        if early && !s.sport, let end = s.workEnd {
+            await ring(at: end, title: "📚 Çalışma bitti", body: "Mola için COOLDOWN’a bas.", then: nil)
+        }
         await syncCard()
     }
 
