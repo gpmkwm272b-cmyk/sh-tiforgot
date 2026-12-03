@@ -3379,7 +3379,7 @@ struct CycleScreen: View {
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                     .task { unlocked = await CycleLock.unlock() }
                 } else {
-                    content.task { if log.healthSync == true && HealthSync.available { await importHealth() } }
+                    content.task { if log.healthSync == true && !log.forPartner && HealthSync.available { await importHealth() } }
                 }
             }
             .navigationTitle(log.forPartner ? "Partnerimin döngüsü" : "Döngüm").navigationBarTitleDisplayMode(.inline)
@@ -3389,49 +3389,49 @@ struct CycleScreen: View {
 
     private var content: some View {
         let p = prediction
+        let tint = CycleHero.tint(log)
         return List {
             Section {
-                VStack(alignment: .leading, spacing: 10) {
-                    if let day = p.cycleDay(), openPeriod != nil || day <= Int(p.averageCycle * 1.6) {
-                        Text("Döngünün \(day). günü").font(.subheadline.bold()).foregroundStyle(.secondary)
+                CycleHero(log: log, p: p, insights: insights)
+                    .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            }
+            Section {
+                if log.predictsPeriods, let next = p.nextStarts.first {
+                    let from = cal.date(byAdding: .day, value: -p.window, to: next)!
+                    let to = cal.date(byAdding: .day, value: p.window, to: next)!
+                    LabeledContent(log.factor == .hormonal ? "Sonraki kanama" : "Sonraki regl") {
+                        Text(next, format: .dateTime.day().month(.wide).weekday(.abbreviated)).bold()
                     }
-                    if !log.predictsPeriods, let factor = log.factor {
-                        Text(factor.title).font(.title2.bold())
-                        Text("Bu dönemde regl tahmini ve hatırlatmaları duraklatıldı. Kanama olursa yine de kaydedebilirsin.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    } else if let next = p.nextStarts.first {
-                        let from = cal.date(byAdding: .day, value: -p.window, to: next)!
-                        let to = cal.date(byAdding: .day, value: p.window, to: next)!
-                        Text(log.factor == .hormonal ? "Sonraki kanama (tahmini)" : "Sonraki regl").font(.caption).foregroundStyle(.secondary)
-                        Text(next, format: .dateTime.day().month(.wide).weekday(.wide)).font(.title2.bold())
-                        Text("Olası aralık: \(from.formatted(.dateTime.day().month())) – \(to.formatted(.dateTime.day().month())) · Tahmin güveni: \(p.confidence)")
-                            .font(.caption).foregroundStyle(.secondary)
-                        if !log.forPartner, let window = insights.pmsWindow(before: next) {
-                            Text("Olası PMS: \(window.from.formatted(.dateTime.day().month())) – \(window.to.formatted(.dateTime.day().month()))")
-                                .font(.caption.bold()).foregroundStyle(.pink)
-                        }
-                    } else {
-                        Text("Başlamak için son regl tarihini gir.").font(.headline)
+                    LabeledContent("Olası aralık", value: "\(from.formatted(.dateTime.day().month())) – \(to.formatted(.dateTime.day().month()))")
+                    LabeledContent("Ortalama regl süresi", value: "\(Int(p.averagePeriod.rounded())) gün")
+                    if !log.forPartner, let window = insights.pmsWindow(before: next) {
+                        LabeledContent("Olası PMS", value: "\(window.from.formatted(.dateTime.day().month())) – \(window.to.formatted(.dateTime.day().month()))")
                     }
-                    if log.showsFertility {
-                        let level = p.fertility(.now)
-                        HStack(spacing: 8) {
-                            Text("Bugün doğurganlık:").font(.subheadline)
-                            Text(level.title).font(.subheadline.bold()).padding(.horizontal, 10).padding(.vertical, 3)
-                                .background(level.color, in: Capsule())
-                        }
-                        Text(cycleLine(log, p)).font(.subheadline)
+                } else if !log.predictsPeriods {
+                    Text("Bu dönemde regl tahmini ve hatırlatmaları duraklatıldı. Kanama olursa yine de kaydedebilirsin.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                if log.showsFertility && p.lastStart != nil {
+                    let level = p.fertility(.now)
+                    LabeledContent("Bugün doğurganlık") {
+                        Text(level.title).font(.subheadline.bold()).padding(.horizontal, 10).padding(.vertical, 3)
+                            .background(level == .low ? Color(.tertiarySystemFill) : level.color, in: Capsule())
                     }
-                }.padding(.vertical, 4)
+                    Text(cycleLine(log, p)).font(.subheadline)
+                }
             }
             Section {
                 if let open = openPeriod {
                     Button {
                         if let i = log.periods.firstIndex(where: { $0.id == open.id }) { log.periods[i].end = .now; save() }
-                    } label: { Label("Regl bitti (bugün)", systemImage: "checkmark.circle.fill").font(.headline) }
+                    } label: {
+                        Label(log.forPartner ? "Partnerimin regli bitti (bugün)" : "Regl bitti (bugün)", systemImage: "checkmark.circle.fill")
+                            .font(.headline).foregroundStyle(tint)
+                    }
                 } else {
                     Button { log.periods.append(.init(start: .now)); save() } label: {
-                        Label("Regl bugün başladı", systemImage: "drop.fill").font(.headline).foregroundStyle(.pink)
+                        Label(log.forPartner ? "Partnerimin regli bugün başladı" : "Regl bugün başladı", systemImage: "drop.fill")
+                            .font(.headline).foregroundStyle(tint)
                     }
                 }
                 DisclosureGroup("Başka bir tarih gir", isExpanded: $asking) {
@@ -3496,7 +3496,7 @@ struct CycleScreen: View {
                 Text("Hamilelik ve emzirmede regl tahmini durur. Hormonal doğum kontrolünde doğurganlık gösterilmez. Durum seçiliyken uyarılar kapalıdır.")
             }
 
-            if HealthSync.available {
+            if HealthSync.available && !log.forPartner {
                 Section {
                     Toggle(isOn: Binding(get: { log.healthSync ?? false }, set: { on in Task { await setHealth(on) } })) {
                         Label("Apple Sağlık ile eşitle", systemImage: "heart.fill")
@@ -3573,15 +3573,15 @@ struct CycleScreen: View {
                 ForEach(Array(0..<count), id: \.self) { i in
                     let day = cal.date(byAdding: .day, value: i, to: first)!
                     let logged = loggedPeriod(day, p)
-                    let predicted = !logged && p.isPredictedPeriod(day)
+                    let predicted = !logged && (p.isPredictedPeriod(day) || restOfOpenPeriod(day, p))
                     let level = log.showsFertility ? p.fertility(day) : .low
                     let ovulation = log.showsFertility && (p.nextStarts.contains { cal.isDate(p.ovulation(before: $0), inSameDayAs: day) }
                         || (p.lastStart.map { cal.isDate(p.ovulation(before: cal.date(byAdding: .day, value: Int(p.averageCycle.rounded()), to: $0)!), inSameDayAs: day) } ?? false))
                     let entry = log.day(day)
                     Button { if day <= .now { editingDay = DayPick(date: cal.startOfDay(for: day)) } } label: {
                         ZStack {
-                            Circle().fill(logged ? Color.pink : (predicted && log.predictsPeriods ? Color.pink.opacity(0.3) : (level == .low ? Color.clear : level.color)))
-                            if entry?.flow == .spotting && !logged { Circle().stroke(Color.pink, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])) }
+                            Circle().fill(logged ? CycleHero.tint(log) : (predicted && log.predictsPeriods ? CycleHero.tint(log).opacity(0.3) : (level == .low ? Color.clear : level.color)))
+                            if entry?.flow == .spotting && !logged { Circle().stroke(CycleHero.tint(log), style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])) }
                             Text("\(i + 1)").font(.subheadline.monospacedDigit())
                                 .foregroundStyle(logged ? Color.white : Color.primary)
                             if ovulation { Circle().fill(Color.blue).frame(width: 6, height: 6).offset(y: 13) }
@@ -3593,19 +3593,32 @@ struct CycleScreen: View {
                     }.buttonStyle(.plain)
                 }
             }
-            HStack(spacing: 10) {
-                legend(Color.pink, "Regl"); legend(Color.pink.opacity(0.3), "Tahmin")
-                if log.showsFertility {
-                    legend(Color.blue.opacity(0.5), "Doğurgan")
-                    HStack(spacing: 3) { Circle().fill(Color.blue).frame(width: 6, height: 6); Text("Yumurtlama") }
+            VStack(spacing: 6) {
+                HStack(spacing: 10) {
+                    legend(CycleHero.tint(log), "Regl"); legend(CycleHero.tint(log).opacity(0.3), "Tahmin"); legend(Color.orange, "Not")
                 }
-                legend(Color.orange, "Not")
+                if log.showsFertility {
+                    HStack(spacing: 10) {
+                        legend(CyclePrediction.Level.medium.color, "Az riskli")
+                        legend(CyclePrediction.Level.high.color, "Riskli")
+                        legend(CyclePrediction.Level.peak.color, "Çok riskli")
+                        HStack(spacing: 3) { Circle().fill(Color.blue).frame(width: 6, height: 6); Text("Yumurtlama") }
+                    }
+                }
             }.font(.caption2).foregroundStyle(.secondary)
         }
     }
 
     private func legend(_ color: Color, _ text: String) -> some View {
         HStack(spacing: 3) { Circle().fill(color).frame(width: 9, height: 9); Text(text) }
+    }
+
+    /// Days still to come of a period that is going on, up to the average length.
+    private func restOfOpenPeriod(_ day: Date, _ p: CyclePrediction) -> Bool {
+        guard let open = openPeriod else { return false }
+        let d = cal.startOfDay(for: day)
+        let end = cal.date(byAdding: .day, value: Int(p.averagePeriod.rounded()) - 1, to: cal.startOfDay(for: open.start))!
+        return d > cal.startOfDay(for: .now) && d <= end
     }
 
     private func loggedPeriod(_ day: Date, _ p: CyclePrediction) -> Bool {
@@ -3620,7 +3633,7 @@ struct CycleScreen: View {
     private func save() {
         try? CycleStore.write(log)
         board.refresh()
-        if log.healthSync == true { let copy = log; Task.detached { await HealthSync.push(copy) } }
+        if log.healthSync == true && !log.forPartner { let copy = log; Task.detached { await HealthSync.push(copy) } }
     }
 
     /// Turning sync on asks for permission, brings in Health's history and writes ours back.
@@ -3750,7 +3763,15 @@ struct CycleSettings: View {
                 Label("Regl takibi", systemImage: "drop.fill")
             }.tint(.pink)
             if log.enabled {
-                Picker("Kimin için", selection: Binding(get: { log.forPartner }, set: { log.forPartner = $0; save() })) {
+                Picker("Kimin için", selection: Binding(get: { log.forPartner }, set: { partner in
+                    log.forPartner = partner
+                    // A partner's cycle must not sit in your own Apple Health: remove what this app wrote there.
+                    if partner && log.healthSync == true {
+                        log.healthSync = false
+                        Task.detached { await HealthSync.push(CycleLog()) }
+                    }
+                    save()
+                })) {
                     Text("Kendim").tag(false)
                     Text("Partnerim").tag(true)
                 }.pickerStyle(.segmented)
@@ -4261,5 +4282,114 @@ struct GymSheet: View {
         Button(action: action) {
             Text(title).font(.headline).foregroundStyle(.black).frame(maxWidth: .infinity).padding(.vertical, 8)
         }.listRowBackground(accent)
+    }
+}
+
+// MARK: - Cycle wheel
+
+/// The whole cycle as a ring: period, PMS and fertile days as coloured slices, today marked,
+/// and the day number in the middle. Pink with 🌸 for your own cycle, deep red with 🧛 for a partner's.
+struct CycleHero: View {
+    let log: CycleLog
+    let p: CyclePrediction
+    let insights: CycleInsights
+    private let cal = TurkeyCalendar.cal
+
+    static func tint(_ log: CycleLog) -> Color { log.forPartner ? Color(red: 0.72, green: 0.08, blue: 0.2) : .pink }
+
+    var body: some View {
+        let tint = Self.tint(log)
+        let length = max(21, Int(p.averageCycle.rounded()))
+        let day = p.cycleDay()
+        VStack(spacing: 14) {
+            HStack {
+                Text(log.forPartner ? "🧛 Partnerinin döngüsü" : "🌸 Döngüm").font(.headline)
+                Spacer()
+                if p.cycleCount > 0 {
+                    Text("Tahmin: \(p.confidence)").font(.caption.bold()).padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(tint.opacity(0.15), in: Capsule())
+                }
+            }
+            ZStack {
+                ForEach(0..<length, id: \.self) { i in
+                    Circle()
+                        .trim(from: CGFloat(i) / CGFloat(length) + 0.003, to: CGFloat(i + 1) / CGFloat(length) - 0.003)
+                        .stroke(slice(i + 1, tint: tint), style: StrokeStyle(lineWidth: 20))
+                        .rotationEffect(.degrees(-90))
+                }
+                .padding(10)
+                if let day, log.predictsPeriods, p.lastStart != nil {
+                    let angle = (Double(min(day, length)) - 0.5) / Double(length) * 2 * .pi - .pi / 2
+                    Circle().fill(Color(.systemBackground)).frame(width: 28, height: 28)
+                        .overlay(Circle().stroke(Color.primary, lineWidth: 3))
+                        .offset(x: cos(angle) * 100, y: sin(angle) * 100)
+                }
+                center(day: day, length: length, tint: tint)
+            }
+            .frame(width: 220, height: 220)
+            legend(tint: tint)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity)
+        .background(LinearGradient(colors: [tint.opacity(0.14), tint.opacity(0.03)], startPoint: .top, endPoint: .bottom),
+                    in: RoundedRectangle(cornerRadius: 26))
+    }
+
+    @ViewBuilder private func center(day: Int?, length: Int, tint: Color) -> some View {
+        VStack(spacing: 2) {
+            if !log.predictsPeriods, let factor = log.factor {
+                Text(factor.title).font(.headline).multilineTextAlignment(.center)
+                Text("Tahminler duraklatıldı").font(.caption).foregroundStyle(.secondary)
+            } else if let day, p.lastStart != nil {
+                Text("\(day). gün").font(.system(size: 40, weight: .heavy, design: .rounded))
+                Text(subtitle(day: day, length: length)).font(.subheadline.bold()).foregroundStyle(tint)
+                    .multilineTextAlignment(.center)
+            } else {
+                Text(log.forPartner ? "🧛" : "🌸").font(.system(size: 44))
+                Text("Son regl tarihini gir").font(.caption).foregroundStyle(.secondary)
+            }
+        }.frame(width: 150)
+    }
+
+    private func subtitle(day: Int, length: Int) -> String {
+        if day <= Int(p.averagePeriod.rounded()) { return log.forPartner ? "Regl dönemi 🫖" : "Regl dönemi" }
+        if day > length { return "\(day - length) gün gecikme" }
+        guard let next = p.nextStarts.first else { return "" }
+        let left = cal.dateComponents([.day], from: cal.startOfDay(for: .now), to: next).day ?? 0
+        return left <= 0 ? "Regl bugün bekleniyor" : "Regle \(left) gün"
+    }
+
+    /// Colour of one day of the current cycle (1 = first day of the period).
+    private func slice(_ k: Int, tint: Color) -> Color {
+        guard let last = p.lastStart, let date = cal.date(byAdding: .day, value: k - 1, to: last) else { return Color(.tertiarySystemFill) }
+        if k <= Int(p.averagePeriod.rounded()) { return tint }
+        if !log.forPartner, let next = p.nextStarts.first, let window = insights.pmsWindow(before: next), date >= window.from, date <= window.to {
+            return Color.purple.opacity(0.45)
+        }
+        if log.showsFertility {
+            let level = p.fertility(date)
+            if level != .low { return level.color }
+        }
+        return Color(.tertiarySystemFill)
+    }
+
+    private func legend(tint: Color) -> some View {
+        HStack(spacing: 12) {
+            swatch(tint, "Regl")
+            if log.showsFertility {
+                HStack(spacing: 3) {
+                    ForEach([CyclePrediction.Level.medium, .high, .peak], id: \.rawValue) { l in
+                        RoundedRectangle(cornerRadius: 2).fill(l.color).frame(width: 10, height: 10)
+                    }
+                    Text("Doğurganlık: az → çok")
+                }
+            }
+            if !log.forPartner && !insights.pms.isEmpty { swatch(Color.purple.opacity(0.45), "PMS") }
+        }
+        .font(.caption2).foregroundStyle(.secondary)
+    }
+
+    private func swatch(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: 3) { RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 10); Text(text) }
     }
 }

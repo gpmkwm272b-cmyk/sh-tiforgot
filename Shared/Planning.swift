@@ -791,11 +791,13 @@ struct CyclePrediction {
         for start in Set(cycleStarts) {
             let ov = ovulation(before: start)
             let diff = cal.dateComponents([.day], from: ov, to: d).day ?? 99   // day relative to ovulation
+            // Peak around ovulation, high across the usual fertile window, and a lighter "medium"
+            // band either side (wider when cycles vary), so the calendar shows a gradient.
             let extra = cycleCount < 2 ? 2 : Int((spread).rounded())
             let level: Level
             if (-2...0).contains(diff) { level = .peak }
             else if (-5...1).contains(diff) { level = .high }
-            else if (-5 - extra...1 + extra).contains(diff) { level = .medium }
+            else if (-8 - extra...3 + extra).contains(diff) { level = .medium }
             else { level = .low }
             if level.rawValue > best.rawValue { best = level }
         }

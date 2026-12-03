@@ -273,3 +273,7 @@ precondition(!exitBoth.items.contains("Kulaklık") && exitBoth.isChecked(ExitChe
 let oldExit = try JSONEncoder().encode(ExitCheck())
 precondition((try? JSONDecoder().decode(ExitCheck.self, from: oldExit)) != nil)
 print("İki yönlü kayıt ve geri alma doğrulandı.")
+// Fertility shows a gradient: lighter days either side of the fertile window.
+precondition(pr.fertility(calendar.date(byAdding: .day, value: -7, to: ov)!) == .medium && pr.fertility(calendar.date(byAdding: .day, value: 2, to: ov)!) == .medium)
+precondition(pr.fertility(calendar.date(byAdding: .day, value: -4, to: ov)!) == .high && pr.fertility(calendar.date(byAdding: .day, value: -12, to: ov)!) == .low)
+print("Doğurganlık tonları doğrulandı.")

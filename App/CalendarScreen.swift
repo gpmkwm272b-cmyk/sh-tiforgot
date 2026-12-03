@@ -203,14 +203,7 @@ struct CalendarScreen: View {
                     .frame(width: 34, height: 34)
                     .background(isSelected ? accent : Color.clear, in: Circle())
                     .overlay(Circle().stroke(isToday && !isSelected ? accent : Color.clear, lineWidth: 2))
-                VStack(spacing: 0) {
-                    ForEach(Array(shown.enumerated()), id: \.offset) { _, label in
-                        Text(label.text)
-                            .font(.system(size: 10, weight: label.bold ? .bold : .medium))
-                            .foregroundStyle(label.color)
-                            .lineLimit(shown.count == 1 ? 2 : 1).minimumScaleFactor(0.6).multilineTextAlignment(.center)
-                    }
-                }.frame(height: 26, alignment: .top)
+                // The day's tasks sit right under its number, so they never look like the next week's.
                 Group {
                     if let first = dayTasks.first {
                         HStack(spacing: 2) {
@@ -224,7 +217,18 @@ struct CalendarScreen: View {
                         .padding(.horizontal, 2)
                     } else { Color.clear.frame(height: 14) }
                 }
-            }.frame(maxWidth: .infinity, minHeight: 84)
+                VStack(spacing: 0) {
+                    ForEach(Array(shown.enumerated()), id: \.offset) { _, label in
+                        Text(label.text)
+                            .font(.system(size: 10, weight: label.bold ? .bold : .medium))
+                            .foregroundStyle(label.color)
+                            .lineLimit(shown.count == 1 ? 2 : 1).minimumScaleFactor(0.6).multilineTextAlignment(.center)
+                    }
+                }.frame(height: 26, alignment: .top)
+            }
+            .padding(.vertical, 3)
+            .frame(maxWidth: .infinity, minHeight: 84, alignment: .top)
+            .background(Color.primary.opacity(isSelected ? 0.08 : 0.035), in: RoundedRectangle(cornerRadius: 10))
         }.buttonStyle(.plain)
             .accessibilityLabel(Text(date, format: .dateTime.day().month(.wide).year()))
             .accessibilityValue(Text(labels.map(\.text).joined(separator: ", ")))
