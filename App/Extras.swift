@@ -4297,42 +4297,64 @@ struct CycleHero: View {
 
     static func tint(_ log: CycleLog) -> Color { log.forPartner ? Color(red: 0.72, green: 0.08, blue: 0.2) : .pink }
 
+    private var tint: Color { Self.tint(log) }
+    private var length: Int { max(21, Int(p.averageCycle.rounded())) }
+
     var body: some View {
-        let tint = Self.tint(log)
-        let length = max(21, Int(p.averageCycle.rounded()))
-        let day = p.cycleDay()
         VStack(spacing: 14) {
-            HStack {
-                Text(log.forPartner ? "🧛 Partnerinin döngüsü" : "🌸 Döngüm").font(.headline)
-                Spacer()
-                if p.cycleCount > 0 {
-                    Text("Tahmin: \(p.confidence)").font(.caption.bold()).padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(tint.opacity(0.15), in: Capsule())
-                }
-            }
-            ZStack {
-                ForEach(0..<length, id: \.self) { i in
-                    Circle()
-                        .trim(from: CGFloat(i) / CGFloat(length) + 0.003, to: CGFloat(i + 1) / CGFloat(length) - 0.003)
-                        .stroke(slice(i + 1, tint: tint), style: StrokeStyle(lineWidth: 20))
-                        .rotationEffect(.degrees(-90))
-                }
-                .padding(10)
-                if let day, log.predictsPeriods, p.lastStart != nil {
-                    let angle = (Double(min(day, length)) - 0.5) / Double(length) * 2 * .pi - .pi / 2
-                    Circle().fill(Color(.systemBackground)).frame(width: 28, height: 28)
-                        .overlay(Circle().stroke(Color.primary, lineWidth: 3))
-                        .offset(x: cos(angle) * 100, y: sin(angle) * 100)
-                }
-                center(day: day, length: length, tint: tint)
-            }
-            .frame(width: 220, height: 220)
+            header
+            ring
             legend(tint: tint)
         }
         .padding(18)
         .frame(maxWidth: .infinity)
-        .background(LinearGradient(colors: [tint.opacity(0.14), tint.opacity(0.03)], startPoint: .top, endPoint: .bottom),
-                    in: RoundedRectangle(cornerRadius: 26))
+        .background(background)
+    }
+
+    private var background: some View {
+        let colors: [Color] = [tint.opacity(0.14), tint.opacity(0.03)]
+        return RoundedRectangle(cornerRadius: 26).fill(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom))
+    }
+
+    private var header: some View {
+        HStack {
+            Text(log.forPartner ? "🧛 Partnerinin döngüsü" : "🌸 Döngüm").font(.headline)
+            Spacer()
+            if p.cycleCount > 0 {
+                Text("Tahmin: \(p.confidence)").font(.caption.bold()).padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(tint.opacity(0.15), in: Capsule())
+            }
+        }
+    }
+
+    private var ring: some View {
+        let day = p.cycleDay()
+        return ZStack {
+            ForEach(0..<length, id: \.self) { i in sliceView(i) }
+                .padding(10)
+            if let day, log.predictsPeriods, p.lastStart != nil { marker(day) }
+            center(day: day, length: length, tint: tint)
+        }
+        .frame(width: 220, height: 220)
+    }
+
+    private func sliceView(_ i: Int) -> some View {
+        let from = CGFloat(i) / CGFloat(length) + 0.003
+        let to = CGFloat(i + 1) / CGFloat(length) - 0.003
+        let color: Color = slice(i + 1, tint: tint)
+        return Circle().trim(from: from, to: to)
+            .stroke(color, style: StrokeStyle(lineWidth: 20))
+            .rotationEffect(.degrees(-90))
+    }
+
+    private func marker(_ day: Int) -> some View {
+        let position: Double = Double(min(day, length)) - 0.5
+        let angle: Double = position / Double(length) * 2 * Double.pi - Double.pi / 2
+        let x: CGFloat = CGFloat(cos(angle) * 100)
+        let y: CGFloat = CGFloat(sin(angle) * 100)
+        return Circle().fill(Color(.systemBackground)).frame(width: 28, height: 28)
+            .overlay(Circle().stroke(Color.primary, lineWidth: 3))
+            .offset(x: x, y: y)
     }
 
     @ViewBuilder private func center(day: Int?, length: Int, tint: Color) -> some View {
