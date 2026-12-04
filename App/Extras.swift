@@ -4593,7 +4593,7 @@ struct CycleHero: View {
 
 // MARK: - Çalışma programı
 
-/// Weeks with their day and multi-day topics; today's topics up top with tick-off sub-topics.
+/// Add box on top (topic and your own dates), then the plan in date order; past topics folded away.
 struct StudyScreen: View {
     @EnvironmentObject private var board: Board
     @State private var editing: StudyBlock?
@@ -4602,21 +4602,32 @@ struct StudyScreen: View {
     @State private var importing: ImportDraft?
     @State private var photoPick: PhotosPickerItem?
     @State private var reading = false
+    // The add box at the top.
+    @State private var newTopic = ""
+    @State private var newStart = TurkeyCalendar.cal.startOfDay(for: .now)
+    @State private var newEnd = TurkeyCalendar.cal.startOfDay(for: .now)
+    @State private var oneDay = true
+    @FocusState private var topicFocused: Bool
     private let cal = TurkeyCalendar.cal
 
     struct ImportDraft: Identifiable { let id = UUID(); var text: String }
 
     var body: some View {
-        let thisWeek = StudyPlan.weekStart(.now)
         let today = cal.startOfDay(for: .now)
-        let past = Array(board.studyPlan.blocks.filter { $0.end < thisWeek }.reversed())
+        let todays = board.studyPlan.blocks(on: today)
+        let upcoming = board.studyPlan.blocks.filter { $0.end >= today && !$0.covers(today) }
+        let past = Array(board.studyPlan.blocks.filter { $0.end < today }.reversed())
         NavigationStack {
             List {
+                addSection
                 examSection
-                todaySection(today)
-                ForEach(0..<12, id: \.self) { i in
-                    weekSection(cal.date(byAdding: .weekOfYear, value: i, to: thisWeek)!, isThisWeek: i == 0)
-                }
+                if !todays.isEmpty { todaySection(todays) }
+                Section {
+                    if upcoming.isEmpty && todays.isEmpty {
+                        Text("Henüz plan yok. Yukarıdan konu ve tarih seçip ekle.").foregroundStyle(.secondary)
+                    }
+                    ForEach(upcoming) { b in blockRow(b) }
+                } header: { Text("Planım") }
                 if !past.isEmpty {
                     Section {
                         DisclosureGroup("Geçmiş konular (\(past.count))", isExpanded: $showPast) {
@@ -4627,15 +4638,7 @@ struct StudyScreen: View {
             }
             .navigationTitle("Çalışma programı")
             .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    PhotosPicker(selection: $photoPick, matching: .images) {
-                        if reading { ProgressView() } else { Image(systemName: "camera.viewfinder") }
-                    }.accessibilityLabel("Fotoğraftan program ekle")
-                    Button { importing = ImportDraft(text: "") } label: { Image(systemName: "text.badge.plus") }
-                        .accessibilityLabel("Yazarak program ekle")
-                    Button { editingExam = true } label: { Image(systemName: "flag.checkered") }
-                        .accessibilityLabel("Sınav tarihi")
-                }
+                Button { editingExam = true } label: { Image(systemName: "flag.checkered") }.accessibilityLabel("Sınav tarihi")
             }
             .sheet(item: $editing) { StudyBlockEditor(block: $0).environmentObject(board) }
             .sheet(isPresented: $editingExam) { ExamEditor().environmentObject(board) }
@@ -4656,6 +4659,54 @@ struct StudyScreen: View {
         }
     }
 
+    /// Topic, days, add: the dates are yours to choose.
+    private var addSection: some View {
+        Section {
+            TextField("Ne çalışacaksın? (ör. Farmakoloji)", text: $newTopic)
+                .focused($topicFocused).submitLabel(.done).onSubmit(addNew)
+            Toggle("Tek gün", isOn: $oneDay)
+            DatePicker(oneDay ? "Gün" : "Başlangıç", selection: Binding(get: { newStart }, set: { d in
+                newStart = cal.startOfDay(for: d)
+                if newEnd < newStart { newEnd = newStart }
+            }), displayedComponents: .date)
+            if !oneDay {
+                DatePicker("Bitiş", selection: $newEnd, in: newStart..., displayedComponents: .date)
+            }
+            Button(action: addNew) {
+                Label("Ekle", systemImage: "plus").font(.headline).foregroundStyle(.black)
+                    .frame(maxWidth: .infinity).padding(.vertical, 4)
+            }
+            .listRowBackground(accent)
+            .disabled(newTopic.trimmingCharacters(in: .whitespaces).isEmpty)
+            HStack {
+                Button { importing = ImportDraft(text: "") } label: {
+                    Label("Yazarak toplu ekle", systemImage: "text.badge.plus").font(.subheadline)
+                }.buttonStyle(.borderless)
+                Spacer()
+                PhotosPicker(selection: $photoPick, matching: .images) {
+                    if reading { ProgressView() } else { Label("Fotoğraftan", systemImage: "camera.viewfinder").font(.subheadline) }
+                }.buttonStyle(.borderless)
+            }
+        } header: { Text("Yeni konu") } footer: {
+            Text("Toplu eklemede “1-5 ocak farma, 6-10 ocak mikrop” gibi yazabilir ya da programın fotoğrafını seçebilirsin.")
+        }
+    }
+
+    private func addNew() {
+        let topic = newTopic.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !topic.isEmpty else { return }
+        var plan = board.studyPlan
+        plan.set(StudyBlock(start: newStart, end: oneDay ? newStart : max(newStart, newEnd), topic: topic))
+        board.saveStudy(plan)
+        newTopic = ""
+        topicFocused = false
+        // The next topic usually starts the day after this one ends.
+        let next = cal.date(byAdding: .day, value: 1, to: oneDay ? newStart : max(newStart, newEnd))!
+        let length = cal.dateComponents([.day], from: newStart, to: newEnd).day ?? 0
+        newStart = next
+        newEnd = oneDay ? next : cal.date(byAdding: .day, value: length, to: next)!
+    }
+
     @ViewBuilder private var examSection: some View {
         if let days = board.studyPlan.daysToExam(), days >= 0, let date = board.studyPlan.examDate {
             Section {
@@ -4673,14 +4724,8 @@ struct StudyScreen: View {
         }
     }
 
-    @ViewBuilder private func todaySection(_ today: Date) -> some View {
-        let blocks = board.studyPlan.blocks(on: today)
+    private func todaySection(_ blocks: [StudyBlock]) -> some View {
         Section("Bugün") {
-            if blocks.isEmpty {
-                Button { editing = StudyBlock(start: today, end: today) } label: {
-                    Label("Bugün ne çalışacaksın?", systemImage: "plus.circle.fill")
-                }
-            }
             ForEach(blocks) { block in
                 VStack(alignment: .leading, spacing: 6) {
                     Button { editing = block } label: {
@@ -4709,21 +4754,6 @@ struct StudyScreen: View {
         }
     }
 
-    private func weekSection(_ start: Date, isThisWeek: Bool) -> some View {
-        let blocks = board.studyPlan.blocks(inWeek: start)
-        return Section {
-            ForEach(blocks) { b in blockRow(b) }
-            Button {
-                let from = max(start, cal.startOfDay(for: .now))
-                editing = StudyBlock(start: from, end: cal.date(byAdding: .day, value: 6, to: start)!)
-            } label: {
-                Label(blocks.isEmpty ? "Konu ekle" : "Bu haftaya ekle", systemImage: "plus").font(.subheadline)
-            }
-        } header: {
-            Text((isThisWeek ? "Bu hafta · " : "") + weekRange(start))
-        }
-    }
-
     private func blockRow(_ b: StudyBlock) -> some View {
         Button { editing = b } label: {
             HStack(alignment: .center) {
@@ -4739,11 +4769,6 @@ struct StudyScreen: View {
         .swipeActions {
             Button(role: .destructive) { remove(b) } label: { Label("Sil", systemImage: "trash") }
         }
-    }
-
-    private func weekRange(_ start: Date) -> String {
-        let end = cal.date(byAdding: .day, value: 6, to: start)!
-        return "\(start.formatted(.dateTime.day().month(.abbreviated))) – \(end.formatted(.dateTime.day().month(.abbreviated)))"
     }
 
     private func span(_ b: StudyBlock) -> String {
