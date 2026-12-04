@@ -408,7 +408,7 @@ struct BoardView: View {
         HStack(spacing: 10) {
             toolButton("YGWB", "dumbbell.fill") { showGym = true }
             toolButton("Uyandır", "alarm.fill") { showWake = true }
-            toolButton("Çıkış", "key.fill") { showExit = true }
+            toolButton("Cepler", "key.fill") { showExit = true }
             toolButton("Park", "car.fill") { showPark = true }
             toolButton("Oyunlar", "gamecontroller.fill") { showGames = true }
         }

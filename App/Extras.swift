@@ -812,8 +812,8 @@ enum Tour {
                  text: "Davetin ekran görüntüsünü ver; bağlantıyı ve saati okurum. Sabah özet, 30 dk önce uyarı gelir."),
         TourPage(icon: "mappin.and.ellipse", title: "Bir yere varınca",
                  text: "“İşten çıkınca yemeğini al” gibi. Saat yerine bir yere varınca ya da ayrılınca hatırlatırım."),
-        TourPage(icon: "key.fill", title: "Anahtar, cüzdan, telefon",
-                 text: "Evden çıkınca ya da seçtiğin saatte “Bir şey unutmadın mı?” diye sorarım. Listeyi sen belirlersin."),
+        TourPage(icon: "key.fill", title: "Ceplerini yokla",
+                 text: "Evden çıkınca ya da seçtiğin saatte anahtar, cüzdan ve telefonunu sorarım. Listeyi sen belirlersin."),
         TourPage(icon: "list.bullet.rectangle.fill", title: "Listeler",
                  text: "Market, hediye fikirleri, okunacaklar… Serbestçe yaz, basınca açılsın. İstersen bir saatte ya da markete varınca listeyi bildirimle gösteririm."),
         TourPage(icon: "hourglass", title: "Deadline'lar",
@@ -3932,7 +3932,7 @@ struct ExitSheet: View {
                 } header: { Text("Yanında mı?") } footer: { Text("İşaretler her gün sıfırlanır. Silmek için sola kaydır.") }
 
                 Section {
-                    Toggle("Çıkış kontrolü", isOn: Binding(get: { check.enabled }, set: { check.enabled = $0; save() })).tint(accent)
+                    Toggle("Ceplerini yokla", isOn: Binding(get: { check.enabled }, set: { check.enabled = $0; save() })).tint(accent)
                     Button { pickingPlace = true } label: {
                         HStack {
                             Label(check.place?.name ?? "Konum seç (ör. Ev)", systemImage: "house.fill")
@@ -3978,7 +3978,7 @@ struct ExitSheet: View {
                     }
                 } header: { Text("Saatle sor") } footer: { Text("Konum gecikse bile kapıdan çıkmadan hatırlatır.") }
             }
-            .navigationTitle("Çıkış kontrolü").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Ceplerini yokla").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Tamam") { dismiss() } } }
             .sheet(isPresented: $pickingPlace) {
                 PlacePicker { place in check.place = place; check.enabled = true; save() }

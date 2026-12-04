@@ -321,7 +321,7 @@ extension AlertPlan {
                 let tag = stableHash(check.items.joined(separator: ",") + "\(check.radius)")
                 func content() -> UNMutableNotificationContent {
                     let c = UNMutableNotificationContent()
-                    c.title = "🔑 Bir şey unutmadın mı?"
+                    c.title = "🔑 Ceplerini yokla"
                     c.body = summary
                     c.sound = .default
                     c.userInfo = ["exit": true]
