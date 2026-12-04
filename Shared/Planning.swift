@@ -912,3 +912,170 @@ func stableHash(_ text: String) -> String {
     for byte in text.utf8 { h = (h ^ UInt64(byte)) &* 0x100000001b3 }
     return String(h, radix: 36)
 }
+
+// MARK: - Çalışma programı (study plan by days and weeks)
+
+/// A topic for one day or a range of days, with sub-topics to tick off.
+struct StudyBlock: Codable, Equatable, Identifiable {
+    struct Item: Codable, Equatable, Identifiable {
+        var id = UUID()
+        var title = ""
+        var done = false
+    }
+    var id = UUID()
+    var start: Date
+    var end: Date
+    var topic = ""
+    var items: [Item] = []
+    var note = ""
+    /// Minutes studied on this topic (from YGWB later on).
+    var minutes: Int?
+
+    var progress: Double { items.isEmpty ? 0 : Double(items.filter(\.done).count) / Double(items.count) }
+    var isEmpty: Bool { topic.trimmingCharacters(in: .whitespaces).isEmpty && items.isEmpty && note.isEmpty }
+    var isSingleDay: Bool { TurkeyCalendar.cal.isDate(start, inSameDayAs: end) }
+    func covers(_ day: Date) -> Bool {
+        let d = TurkeyCalendar.cal.startOfDay(for: day)
+        return start <= d && d <= end
+    }
+}
+
+/// The whole study plan: the single source of truth that the calendar and notifications only read.
+struct StudyPlan: Codable, Equatable {
+    var blocks: [StudyBlock] = []
+    var examTitle: String?
+    var examDate: Date?
+
+    /// Monday 00.00 of the week that contains the date (Turkish calendar, weeks start on Monday).
+    static func weekStart(_ date: Date) -> Date {
+        let cal = TurkeyCalendar.cal
+        return cal.dateInterval(of: .weekOfYear, for: date)?.start ?? cal.startOfDay(for: date)
+    }
+
+    /// Topics on a given day.
+    func blocks(on day: Date) -> [StudyBlock] { blocks.filter { $0.covers(day) } }
+
+    /// Topics that touch the week starting on `weekStart`.
+    func blocks(inWeek weekStart: Date) -> [StudyBlock] {
+        let cal = TurkeyCalendar.cal
+        let last = cal.date(byAdding: .day, value: 6, to: weekStart)!
+        return blocks.filter { $0.start <= last && $0.end >= weekStart }.sorted { $0.start < $1.start }
+    }
+
+    /// Saves a block (dates cut to whole days, end never before start); an emptied block is removed.
+    mutating func set(_ block: StudyBlock) {
+        let cal = TurkeyCalendar.cal
+        var b = block
+        b.start = cal.startOfDay(for: block.start)
+        b.end = max(b.start, cal.startOfDay(for: block.end))
+        blocks.removeAll { $0.id == b.id }
+        if !b.isEmpty { blocks.append(b) }
+        blocks.sort { $0.start < $1.start }
+    }
+
+    func daysToExam(now: Date = .now) -> Int? {
+        guard let examDate else { return nil }
+        let cal = TurkeyCalendar.cal
+        return cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: examDate)).day
+    }
+}
+
+/// Reads a written (or photographed) schedule: "1-5 ocak farma", "6 – 10 Ocak: Mikrobiyoloji",
+/// "12.01-18.01 Patoloji", "15 Ocak Biyokimya", "28 Şubat - 3 Mart Dahiliye". Several on one line work too.
+enum StudyText {
+    static let months = ["ocak", "şubat", "mart", "nisan", "mayıs", "haziran", "temmuz", "ağustos", "eylül", "ekim", "kasım", "aralık"]
+    static let short = ["oca", "şub", "mar", "nis", "may", "haz", "tem", "ağu", "eyl", "eki", "kas", "ara"]
+
+    static func month(_ word: String) -> Int? {
+        let w = word.lowercased(with: Locale(identifier: "tr_TR"))
+        if let i = months.firstIndex(of: w) { return i + 1 }
+        if let i = short.firstIndex(where: { w.hasPrefix($0) }) { return i + 1 }
+        return nil
+    }
+
+    static func parse(_ text: String, now: Date = .now) -> [StudyBlock] {
+        let cal = TurkeyCalendar.cal
+        let monthWord = "(" + (months + short).joined(separator: "|") + ")[a-zçğıöşü]*\\.?"
+        let patterns = [
+            // 28 şubat - 3 mart
+            #"(\d{1,2})\s+"# + monthWord + #"\s*[-–—]\s*(\d{1,2})\s+"# + monthWord,
+            // 1-5 ocak
+            #"(\d{1,2})\s*[-–—]\s*(\d{1,2})\s+"# + monthWord,
+            // 12.01-18.01(.2027)
+            #"(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?\s*[-–—]\s*(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?"#,
+            // 15 ocak
+            #"(\d{1,2})\s+"# + monthWord,
+            // 15.01(.2027)
+            #"(?<![\d.])(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?(?![\d])"#,
+        ]
+        func year(_ month: Int, _ day: Int, given: String?) -> Int {
+            if let given, let y = Int(given) { return y < 100 ? 2000 + y : y }
+            var y = cal.component(.year, from: now)
+            // A date well in the past (e.g. "ocak" written in December) means next year.
+            if let d = cal.date(from: DateComponents(year: y, month: month, day: day)),
+               d < cal.date(byAdding: .day, value: -60, to: cal.startOfDay(for: now))! { y += 1 }
+            return y
+        }
+        func date(_ y: Int, _ m: Int, _ d: Int) -> Date? {
+            let parts = DateComponents(year: y, month: m, day: d)
+            return parts.isValidDate(in: cal) ? cal.date(from: parts) : nil
+        }
+
+        var out: [StudyBlock] = []
+        for rawLine in text.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty else { continue }
+            let lower = line.lowercased(with: Locale(identifier: "tr_TR"))
+            let ns = lower as NSString
+            // Find date matches left to right, most specific pattern first, without overlaps.
+            var found: [(range: NSRange, start: Date, end: Date)] = []
+            for (k, pattern) in patterns.enumerated() {
+                guard let re = try? NSRegularExpression(pattern: pattern) else { continue }
+                for m in re.matches(in: lower, range: NSRange(location: 0, length: ns.length)) {
+                    if found.contains(where: { NSIntersectionRange($0.range, m.range).length > 0 }) { continue }
+                    func g(_ i: Int) -> String? { m.range(at: i).location == NSNotFound ? nil : ns.substring(with: m.range(at: i)) }
+                    var s: Date?, e: Date?
+                    switch k {
+                    case 0:
+                        if let d1 = Int(g(1) ?? ""), let m1 = month(g(2) ?? ""), let d2 = Int(g(3) ?? ""), let m2 = month(g(4) ?? "") {
+                            let y1 = year(m1, d1, given: nil)
+                            s = date(y1, m1, d1); e = date(m2 < m1 ? y1 + 1 : y1, m2, d2)
+                        }
+                    case 1:
+                        if let d1 = Int(g(1) ?? ""), let d2 = Int(g(2) ?? ""), let mo = month(g(3) ?? "") {
+                            let y = year(mo, d1, given: nil)
+                            s = date(y, mo, d1); e = date(y, mo, d2)
+                        }
+                    case 2:
+                        if let d1 = Int(g(1) ?? ""), let m1 = Int(g(2) ?? ""), let d2 = Int(g(4) ?? ""), let m2 = Int(g(5) ?? "") {
+                            let y1 = year(m1, d1, given: g(3) ?? g(6))
+                            s = date(y1, m1, d1); e = date(m2 < m1 ? y1 + 1 : (Int(g(6) ?? "") ?? y1), m2, d2)
+                        }
+                    case 3:
+                        if let d = Int(g(1) ?? ""), let mo = month(g(2) ?? "") { let y = year(mo, d, given: nil); s = date(y, mo, d); e = s }
+                    default:
+                        if let d = Int(g(1) ?? ""), let mo = Int(g(2) ?? ""), (1...12).contains(mo) { let y = year(mo, d, given: g(3)); s = date(y, mo, d); e = s }
+                    }
+                    if let s, let e, e >= s, cal.dateComponents([.day], from: s, to: e).day ?? 0 <= 92 {
+                        found.append((m.range, s, e))
+                    }
+                }
+            }
+            found.sort { $0.range.location < $1.range.location }
+            // The topic is the text after a date (up to the next date), or before it when nothing follows.
+            let trim = CharacterSet.whitespaces.union(CharacterSet(charactersIn: ":-–—,;|•*()"))
+            for (i, f) in found.enumerated() {
+                let after = f.range.location + f.range.length
+                let nextStart = i + 1 < found.count ? found[i + 1].range.location : ns.length
+                var topic = (line as NSString).substring(with: NSRange(location: after, length: max(0, nextStart - after))).trimmingCharacters(in: trim)
+                if topic.isEmpty {
+                    let prevEnd = i > 0 ? found[i - 1].range.location + found[i - 1].range.length : 0
+                    topic = (line as NSString).substring(with: NSRange(location: prevEnd, length: max(0, f.range.location - prevEnd))).trimmingCharacters(in: trim)
+                }
+                guard !topic.isEmpty else { continue }
+                out.append(StudyBlock(start: f.start, end: f.end, topic: topic))
+            }
+        }
+        return out
+    }
+}

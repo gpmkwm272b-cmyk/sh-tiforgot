@@ -34,6 +34,11 @@ struct CalendarScreen: View {
                     monthGrid(entries).listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 4))
                 }
                 Section {
+                    ForEach(board.studyPlan.blocks(on: selected)) { block in
+                        Button { board.tab = 2 } label: {
+                            Label(block.topic, systemImage: "book.closed.fill").foregroundStyle(.indigo)
+                        }
+                    }
                     ForEach(agenda) { entry in
                         HStack(spacing: 12) {
                             RoundedRectangle(cornerRadius: 2).fill(color(entry)).frame(width: 4, height: 34)
@@ -189,6 +194,7 @@ struct CalendarScreen: View {
         var labels = ordered.map { DayLabel(text: $0.annualID == nil ? TurkeyCalendar.short($0.title) : $0.title, color: color($0), bold: $0.annualID != nil) }
         labels = board.deadlines.filter { $0.finished == nil && cal.isDate($0.due, inSameDayAs: date) }
             .map { DayLabel(text: "⏳ " + $0.title, color: .red, bold: true) } + labels
+        labels += board.studyPlan.blocks(on: date).map { DayLabel(text: "📚 " + $0.topic, color: .indigo, bold: false) }
         if showPhone {
             labels += phone.events(on: date).map { DayLabel(text: $0.title ?? "", color: Color(cgColor: $0.calendar.cgColor), bold: false) }
         }

@@ -21,6 +21,7 @@ final class Board: ObservableObject {
     @Published var openExit = false
     @Published var openGym = false
     @Published var openSettings = false
+    @Published private(set) var studyPlan = StudyStore.read()
     @Published var cycle = CycleStore.read()
     /// The last reason the day card could not be shown (also listed in Settings).
     @Published private(set) var cardProblem: String?
@@ -40,6 +41,7 @@ final class Board: ObservableObject {
             calendarPrefs = try CalendarPreferences.read(); refresh()
             notes = (try? NoteStore.read()) ?? []
             deadlines = DeadlineStore.read()
+            studyPlan = StudyStore.read()
             if let action = QuickLaunch.take() { quickAction = action; tab = 0 }
         }
         catch { message = "Görevler okunamadı. Paylaşılan uygulama grubu ayarını kontrol et." }
@@ -115,6 +117,10 @@ final class Board: ObservableObject {
     }
 
     func handle(_ response: UNNotificationResponse) async {
+        if response.notification.request.content.userInfo["study"] != nil {
+            tab = 2
+            return
+        }
         if response.notification.request.content.userInfo["backup"] != nil {
             tab = 0
             openSettings = true
@@ -379,4 +385,12 @@ extension Board {
 
 extension Board {
     func cycleChanged() { cycle = CycleStore.read(); refresh(); WidgetCenter.shared.reloadTimelines(ofKind: "cycle") }
+}
+
+extension Board {
+    /// The study plan is saved in one place; the calendar and notifications read it from here.
+    func saveStudy(_ plan: StudyPlan) {
+        do { try StudyStore.write(plan); studyPlan = plan; refresh() }
+        catch { message = "Çalışma programı kaydedilemedi. " + error.localizedDescription }
+    }
 }

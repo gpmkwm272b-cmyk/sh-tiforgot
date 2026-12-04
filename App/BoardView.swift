@@ -35,6 +35,7 @@ struct ForgotApp: App {
             TabView(selection: $board.tab) {
                 BoardView().tabItem { Label("Ana sayfa", systemImage: "house.fill") }.tag(0)
                 CalendarScreen().tabItem { Label("Takvim", systemImage: "calendar") }.tag(1)
+                StudyScreen().tabItem { Label("Çalışma programı", systemImage: "book.closed.fill") }.tag(2)
             }.environmentObject(board)
                 .environment(\.calendar, TurkeyCalendar.cal)
                 .environment(\.timeZone, TurkeyCalendar.cal.timeZone)

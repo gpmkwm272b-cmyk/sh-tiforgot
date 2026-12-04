@@ -360,10 +360,36 @@ extension AlertPlan {
                 when.timeZone = TurkeyCalendar.cal.timeZone
                 return [UNNotificationRequest(identifier: "backup|weekly", content: content, trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: true))]
             }()
+            // Study plan: a morning note for the next three days that have a topic.
+            let studyRequests: [UNNotificationRequest] = {
+                let plan = StudyStore.read()
+                let cal = TurkeyCalendar.cal
+                var out: [UNNotificationRequest] = []
+                for offset in 0...2 {
+                    let day = cal.date(byAdding: .day, value: offset, to: cal.startOfDay(for: now))!
+                    guard let at = cal.date(bySettingHour: 8, minute: 30, second: 0, of: day), at > now else { continue }
+                    let topics = plan.blocks(on: day).map(\.topic)
+                    guard !topics.isEmpty else { continue }
+                    let content = UNMutableNotificationContent()
+                    content.title = "📚 Bugün: " + topics.joined(separator: " · ")
+                    if let days = plan.daysToExam(now: day), days > 0 {
+                        content.body = "\(plan.examTitle ?? "Sınav"): \(days) gün kaldı."
+                    } else {
+                        content.body = "Çalışma programına bakmak için dokun."
+                    }
+                    content.interruptionLevel = .passive
+                    content.userInfo = ["study": true]
+                    var when = cal.dateComponents([.year, .month, .day, .hour, .minute], from: at)
+                    when.timeZone = cal.timeZone
+                    out.append(UNNotificationRequest(identifier: "study|\(Int(at.timeIntervalSince1970))|" + stableHash(topics.joined()),
+                                                     content: content, trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false)))
+                }
+                return out
+            }()
             let places = Array(placesAll.prefix(10))
             let noteNotices = Array(noteNoticesAll.prefix(6))
             let deadlineRequests = Array(deadlineSoonest.prefix(8))
-            let extrasCount = places.count + noteNotices.count + deadlineRequests.count + cycleRequests.count + routineRequests.count + exitRequests.count + backupRequests.count + (parkRequest == nil ? 0 : 1)
+            let extrasCount = places.count + noteNotices.count + deadlineRequests.count + cycleRequests.count + routineRequests.count + exitRequests.count + backupRequests.count + studyRequests.count + (parkRequest == nil ? 0 : 1)
             let budget = max(16, 64 - extrasCount)
             let taskPlan = make(items, now: now, capacity: budget)
             var seen: Set<UUID> = []
@@ -400,7 +426,7 @@ extension AlertPlan {
                 wanted.append(contentsOf: noteNotices.map(\.key))
                 if let parkRequest { wanted.append(parkRequest.identifier) }
                 wanted.append(contentsOf: deadlineRequests.map(\.identifier))
-                wanted.append(contentsOf: (cycleRequests + routineRequests + exitRequests + backupRequests).map(\.identifier))
+                wanted.append(contentsOf: (cycleRequests + routineRequests + exitRequests + backupRequests + studyRequests).map(\.identifier))
             }
             let desired = Set(wanted)
             // Wake-up alarms and YGWB timers manage their own notifications; leave them alone.
@@ -415,7 +441,7 @@ extension AlertPlan {
                 }
                 if let parkRequest, !installed.contains(parkRequest.identifier) { try? await center.add(parkRequest) }
                 for request in deadlineRequests where !installed.contains(request.identifier) { try? await center.add(request) }
-                for request in cycleRequests + routineRequests + exitRequests + backupRequests where !installed.contains(request.identifier) { try? await center.add(request) }
+                for request in cycleRequests + routineRequests + exitRequests + backupRequests + studyRequests where !installed.contains(request.identifier) { try? await center.add(request) }
                 for notice in noteNotices where !installed.contains(notice.key) {
                     do { try await center.add(notice.request()) } catch { failed.append(notice.note.title) }
                 }

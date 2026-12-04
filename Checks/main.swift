@@ -277,3 +277,38 @@ print("İki yönlü kayıt ve geri alma doğrulandı.")
 precondition(pr.fertility(calendar.date(byAdding: .day, value: -7, to: ov)!) == .medium && pr.fertility(calendar.date(byAdding: .day, value: 2, to: ov)!) == .medium)
 precondition(pr.fertility(calendar.date(byAdding: .day, value: -4, to: ov)!) == .high && pr.fertility(calendar.date(byAdding: .day, value: -12, to: ov)!) == .low)
 print("Doğurganlık tonları doğrulandı.")
+
+
+// Çalışma programı: days and ranges, weeks start on Monday.
+let wednesday = TurkeyCalendar.date(2027, 3, 10)   // a Wednesday
+precondition(calendar.component(.weekday, from: StudyPlan.weekStart(wednesday)) == 2, "week starts Monday")
+precondition(StudyPlan.weekStart(wednesday) == TurkeyCalendar.date(2027, 3, 8))
+var plan = StudyPlan()
+plan.set(StudyBlock(start: TurkeyCalendar.date(2027, 3, 8), end: TurkeyCalendar.date(2027, 3, 12), topic: "Antibiyotikler",
+                    items: [.init(title: "Beta-laktamlar"), .init(title: "Makrolidler", done: true)]))
+plan.set(StudyBlock(start: TurkeyCalendar.date(2027, 3, 13), end: TurkeyCalendar.date(2027, 3, 13), topic: "Tekrar"))
+precondition(plan.blocks(on: wednesday).map(\.topic) == ["Antibiyotikler"])
+precondition(plan.blocks(on: TurkeyCalendar.date(2027, 3, 13)).map(\.topic) == ["Tekrar"] && plan.blocks[1].isSingleDay)
+precondition(plan.blocks(inWeek: TurkeyCalendar.date(2027, 3, 8)).count == 2 && plan.blocks(inWeek: TurkeyCalendar.date(2027, 3, 15)).isEmpty)
+precondition(plan.blocks[0].progress == 0.5)
+var emptied = plan.blocks[1]; emptied.topic = ""
+plan.set(emptied)
+precondition(plan.blocks.count == 1, "emptied block removed")
+var backwards = plan.blocks[0]; backwards.end = TurkeyCalendar.date(2027, 3, 1)
+plan.set(backwards)
+precondition(plan.blocks[0].end == plan.blocks[0].start, "end never before start")
+plan.examDate = TurkeyCalendar.date(2027, 3, 20)
+precondition(plan.daysToExam(now: wednesday) == 10)
+
+// Reading a written schedule.
+let dec = TurkeyCalendar.date(2026, 12, 20)
+let read1 = StudyText.parse("1-5 ocak farma, 6-10 ocak mikrop\n12.01-18.01 Patoloji\n15 Ocak Biyokimya\nDahiliye: 28 Şubat - 3 Mart\nNot satırı", now: dec)
+precondition(read1.map(\.topic) == ["farma", "mikrop", "Patoloji", "Biyokimya", "Dahiliye"], "topics \(read1.map(\.topic))")
+precondition(read1[0].start == TurkeyCalendar.date(2027, 1, 1) && read1[0].end == TurkeyCalendar.date(2027, 1, 5), "January in December means next year")
+precondition(read1[1].start == TurkeyCalendar.date(2027, 1, 6) && read1[1].end == TurkeyCalendar.date(2027, 1, 10))
+precondition(read1[2].start == TurkeyCalendar.date(2027, 1, 12) && read1[2].end == TurkeyCalendar.date(2027, 1, 18))
+precondition(read1[3].isSingleDay && read1[3].start == TurkeyCalendar.date(2027, 1, 15))
+precondition(read1[4].start == TurkeyCalendar.date(2027, 2, 28) && read1[4].end == TurkeyCalendar.date(2027, 3, 3))
+let read2 = StudyText.parse("6 – 10 Oca: Mikrobiyoloji • 11-17 Ocak Anatomi", now: dec)
+precondition(read2.map(\.topic) == ["Mikrobiyoloji", "Anatomi"], "short month and separators \(read2.map(\.topic))")
+print("Çalışma programı ve yazılı plan okuma doğrulandı.")

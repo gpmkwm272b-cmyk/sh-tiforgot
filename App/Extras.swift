@@ -11,6 +11,7 @@ import CoreLocation
 import MapKit
 import HealthKit
 import ActivityKit
+import PhotosUI
 #if canImport(AlarmKit)
 import AlarmKit
 #endif
@@ -244,6 +245,7 @@ struct BackupFile: Codable {
     var places: [Place]? = nil
     /// YGWB settings: program text, default rest, study times and alarm sound.
     var ygwb: [String: String]? = nil
+    var study: StudyPlan? = nil
 
     static let ygwbKeys = ["ygwb.program", "ygwb.defaultRest", "ygwb.work", "ygwb.rest", "ygwb.sound", "ygwb.sport"]
     static func currentYGWB() -> [String: String] {
@@ -268,7 +270,7 @@ struct BackupDocument: FileDocument {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         return BackupDocument(data: try encoder.encode(BackupFile(items: try Archive.read(), calendar: try CalendarPreferences.read(), notes: try? NoteStore.read(), deadlines: DeadlineStore.read(), cycle: CycleStore.read(), exit: ExitStore.read(),
-                                                                          alarms: Wake.list(), places: SavedPlaces.all(), ygwb: BackupFile.currentYGWB())))
+                                                                          alarms: Wake.list(), places: SavedPlaces.all(), ygwb: BackupFile.currentYGWB(), study: StudyStore.read())))
     }
 
     static func restore(from url: URL) throws -> Int {
@@ -311,6 +313,13 @@ struct BackupDocument: FileDocument {
             if !current.enabled { current.enabled = cycle.enabled; current.forPartner = cycle.forPartner }
             if current.factor == nil { current.factor = cycle.factor }
             try CycleStore.write(current)
+        }
+        if let study = backup.study {
+            var current = StudyStore.read()
+            let known = Set(current.blocks.map(\.id))
+            for block in study.blocks where !known.contains(block.id) { current.set(block) }
+            if current.examDate == nil { current.examDate = study.examDate; current.examTitle = study.examTitle }
+            try StudyStore.write(current)
         }
         if let exit = backup.exit {
             var current = ExitStore.read()
@@ -831,6 +840,8 @@ enum Tour {
                  text: "Kasa Koşusu, sırayı hatırla, eşini bul ve bilgi yarışması. Kasa Koşusu’nda kelimeleri ezberle, engelleri aş, kapıda sırayla gir. Yarışmada senin doğum günlerini de sorarım."),
         TourPage(icon: "drop.fill", title: "Regl takibi",
                  text: "Ayarlar’dan aç. Takvimde güne dokunup kanama ve belirti gir; reglini, PMS dönemini ve doğurgan günleri tahmin ederim, tekrarlayan belirtilerini öğrenirim. Apple Sağlık ile eşitlenir. Erkekler “Partnerim” seçsin, çikolata zamanını hatırlatayım 🍫"),
+        TourPage(icon: "book.closed.fill", title: "Çalışma programı",
+                 text: "Alttaki sekmede gün gün ya da hafta hafta ne çalışacağını yaz. “1-5 ocak farma” gibi yapıştır ya da programın fotoğrafını çek, ben ayırayım. Sabah o günün konusunu hatırlatırım."),
         TourPage(icon: "tray.full.fill", title: "Geçmiş",
                  text: "Yaptığın işler Geçmiş’te durur. ⋯ ile geri yükle ya da tamamen sil."),
         TourPage(icon: "calendar", title: "Takvim ve özel günler",
@@ -4565,5 +4576,358 @@ struct CycleHero: View {
 
     private func swatch(_ color: Color, _ text: String) -> some View {
         HStack(spacing: 3) { RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 10); Text(text) }
+    }
+}
+
+// MARK: - Çalışma programı
+
+/// Weeks with their day and multi-day topics; today's topics up top with tick-off sub-topics.
+struct StudyScreen: View {
+    @EnvironmentObject private var board: Board
+    @State private var editing: StudyBlock?
+    @State private var editingExam = false
+    @State private var showPast = false
+    @State private var importing: ImportDraft?
+    @State private var photoPick: PhotosPickerItem?
+    @State private var reading = false
+    private let cal = TurkeyCalendar.cal
+
+    struct ImportDraft: Identifiable { let id = UUID(); var text: String }
+
+    var body: some View {
+        let thisWeek = StudyPlan.weekStart(.now)
+        let today = cal.startOfDay(for: .now)
+        let past = Array(board.studyPlan.blocks.filter { $0.end < thisWeek }.reversed())
+        NavigationStack {
+            List {
+                examSection
+                todaySection(today)
+                ForEach(0..<12, id: \.self) { i in
+                    weekSection(cal.date(byAdding: .weekOfYear, value: i, to: thisWeek)!, isThisWeek: i == 0)
+                }
+                if !past.isEmpty {
+                    Section {
+                        DisclosureGroup("Geçmiş konular (\(past.count))", isExpanded: $showPast) {
+                            ForEach(past) { b in blockRow(b) }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Çalışma programı")
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    PhotosPicker(selection: $photoPick, matching: .images) {
+                        if reading { ProgressView() } else { Image(systemName: "camera.viewfinder") }
+                    }.accessibilityLabel("Fotoğraftan program ekle")
+                    Button { importing = ImportDraft(text: "") } label: { Image(systemName: "text.badge.plus") }
+                        .accessibilityLabel("Yazarak program ekle")
+                    Button { editingExam = true } label: { Image(systemName: "flag.checkered") }
+                        .accessibilityLabel("Sınav tarihi")
+                }
+            }
+            .sheet(item: $editing) { StudyBlockEditor(block: $0).environmentObject(board) }
+            .sheet(isPresented: $editingExam) { ExamEditor().environmentObject(board) }
+            .sheet(item: $importing) { StudyImportSheet(text: $0.text).environmentObject(board) }
+            .task(id: photoPick) {
+                guard let pick = photoPick else { return }
+                reading = true
+                defer { reading = false; photoPick = nil }
+                guard let raw = try? await pick.loadTransferable(type: Data.self) else {
+                    board.message = "Fotoğraf açılamadı."; return
+                }
+                importing = ImportDraft(text: await MeetingForm.readText(from: raw))
+            }
+        }
+    }
+
+    @ViewBuilder private var examSection: some View {
+        if let days = board.studyPlan.daysToExam(), days >= 0, let date = board.studyPlan.examDate {
+            Section {
+                Button { editingExam = true } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(board.studyPlan.examTitle?.isEmpty == false ? board.studyPlan.examTitle! : "Sınav").font(.headline)
+                            Text(date, format: .dateTime.day().month(.wide).weekday(.wide)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(days == 0 ? "Bugün" : "\(days) gün").font(.title.bold()).foregroundStyle(accent)
+                    }
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    @ViewBuilder private func todaySection(_ today: Date) -> some View {
+        let blocks = board.studyPlan.blocks(on: today)
+        Section("Bugün") {
+            if blocks.isEmpty {
+                Button { editing = StudyBlock(start: today, end: today) } label: {
+                    Label("Bugün ne çalışacaksın?", systemImage: "plus.circle.fill")
+                }
+            }
+            ForEach(blocks) { block in
+                VStack(alignment: .leading, spacing: 6) {
+                    Button { editing = block } label: {
+                        HStack {
+                            Text(block.topic).font(.title3.bold()).foregroundStyle(.primary)
+                            Spacer()
+                            Text(span(block)).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.buttonStyle(.plain)
+                    if !block.items.isEmpty {
+                        ProgressView(value: block.progress).tint(accent)
+                    }
+                }.padding(.vertical, 2)
+                ForEach(block.items) { item in
+                    Button { toggle(item.id, in: block) } label: {
+                        HStack {
+                            Image(systemName: item.done ? "checkmark.circle.fill" : "circle").foregroundStyle(item.done ? accent : .secondary)
+                            Text(item.title).strikethrough(item.done).foregroundStyle(item.done ? .secondary : .primary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func weekSection(_ start: Date, isThisWeek: Bool) -> some View {
+        let blocks = board.studyPlan.blocks(inWeek: start)
+        return Section {
+            ForEach(blocks) { b in blockRow(b) }
+            Button {
+                let from = max(start, cal.startOfDay(for: .now))
+                editing = StudyBlock(start: from, end: cal.date(byAdding: .day, value: 6, to: start)!)
+            } label: {
+                Label(blocks.isEmpty ? "Konu ekle" : "Bu haftaya ekle", systemImage: "plus").font(.subheadline)
+            }
+        } header: {
+            Text((isThisWeek ? "Bu hafta · " : "") + weekRange(start))
+        }
+    }
+
+    private func blockRow(_ b: StudyBlock) -> some View {
+        Button { editing = b } label: {
+            HStack(alignment: .firstTextBaseline) {
+                Text(span(b)).font(.caption.bold().monospacedDigit()).foregroundStyle(.secondary).frame(width: 92, alignment: .leading)
+                Text(b.topic).font(.headline).foregroundStyle(.primary).lineLimit(2)
+                Spacer()
+                if !b.items.isEmpty {
+                    Text("\(b.items.filter(\.done).count)/\(b.items.count)").font(.caption.bold().monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .swipeActions {
+            Button(role: .destructive) { remove(b) } label: { Label("Sil", systemImage: "trash") }
+        }
+    }
+
+    private func weekRange(_ start: Date) -> String {
+        let end = cal.date(byAdding: .day, value: 6, to: start)!
+        return "\(start.formatted(.dateTime.day().month(.abbreviated))) – \(end.formatted(.dateTime.day().month(.abbreviated)))"
+    }
+
+    private func span(_ b: StudyBlock) -> String {
+        if b.isSingleDay { return b.start.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) }
+        return "\(b.start.formatted(.dateTime.day().month(.abbreviated))) – \(b.end.formatted(.dateTime.day().month(.abbreviated)))"
+    }
+
+    private func toggle(_ id: UUID, in block: StudyBlock) {
+        var plan = board.studyPlan
+        var b = block
+        if let i = b.items.firstIndex(where: { $0.id == id }) { b.items[i].done.toggle() }
+        plan.set(b)
+        board.saveStudy(plan)
+    }
+
+    private func remove(_ block: StudyBlock) {
+        var plan = board.studyPlan
+        plan.blocks.removeAll { $0.id == block.id }
+        board.saveStudy(plan)
+    }
+}
+
+/// One topic: its days, sub-topics and a note.
+struct StudyBlockEditor: View {
+    @EnvironmentObject private var board: Board
+    @Environment(\.dismiss) private var dismiss
+    @State private var block: StudyBlock
+    @State private var newItem = ""
+    init(block: StudyBlock) { _block = State(initialValue: block) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Konu") {
+                    TextField("ör. Farmakoloji: Antibiyotikler", text: $block.topic, axis: .vertical)
+                }
+                Section {
+                    Toggle("Tek gün", isOn: Binding(get: { block.isSingleDay }, set: { one in
+                        block.end = one ? block.start : TurkeyCalendar.cal.date(byAdding: .day, value: 4, to: block.start)!
+                    }))
+                    DatePicker(block.isSingleDay ? "Gün" : "Başlangıç", selection: Binding(get: { block.start }, set: { new in
+                        let length = TurkeyCalendar.cal.dateComponents([.day], from: block.start, to: block.end).day ?? 0
+                        block.start = new
+                        block.end = TurkeyCalendar.cal.date(byAdding: .day, value: length, to: new)!
+                    }), displayedComponents: .date)
+                    if !block.isSingleDay {
+                        DatePicker("Bitiş", selection: $block.end, in: block.start..., displayedComponents: .date)
+                    }
+                } header: { Text("Ne zaman") }
+                Section {
+                    ForEach($block.items) { $item in
+                        HStack {
+                            Button { item.done.toggle() } label: {
+                                Image(systemName: item.done ? "checkmark.circle.fill" : "circle").foregroundStyle(item.done ? accent : .secondary)
+                            }.buttonStyle(.borderless)
+                            TextField("Alt başlık", text: $item.title)
+                        }
+                    }
+                    .onDelete { block.items.remove(atOffsets: $0) }
+                    .onMove { block.items.move(fromOffsets: $0, toOffset: $1) }
+                    HStack {
+                        TextField("Alt başlık ekle", text: $newItem).onSubmit(add)
+                        Button(action: add) { Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(accent) }
+                            .buttonStyle(.borderless).disabled(newItem.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                } header: { Text("Alt başlıklar") } footer: { Text("Silmek için sola kaydır.") }
+                Section("Not") { TextField("Kaynak, sayfa aralığı…", text: $block.note, axis: .vertical) }
+                if board.studyPlan.blocks.contains(where: { $0.id == block.id }) {
+                    Section {
+                        Button("Bu konuyu sil", role: .destructive) {
+                            var plan = board.studyPlan
+                            plan.blocks.removeAll { $0.id == block.id }
+                            board.saveStudy(plan)
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Çalışma konusu").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Kaydet") {
+                        add()
+                        block.topic = block.topic.trimmingCharacters(in: .whitespacesAndNewlines)
+                        block.items.removeAll { $0.title.trimmingCharacters(in: .whitespaces).isEmpty }
+                        var plan = board.studyPlan
+                        plan.set(block)
+                        board.saveStudy(plan)
+                        dismiss()
+                    }.disabled(block.topic.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+    }
+
+    private func add() {
+        let text = newItem.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return }
+        block.items.append(.init(title: text))
+        newItem = ""
+    }
+}
+
+/// Paste or photograph a schedule; check what was understood before adding it.
+struct StudyImportSheet: View {
+    @EnvironmentObject private var board: Board
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String
+    @State private var found: [StudyBlock] = []
+    @State private var skipped: Set<UUID> = []
+    init(text: String) { _text = State(initialValue: text) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("ör. 1-5 ocak farma\n6-10 ocak mikrop\n15 Ocak Biyokimya", text: $text, axis: .vertical)
+                        .lineLimit(4...12)
+                } header: { Text("Program") } footer: {
+                    Text("Her satırda tarih ve konu olsun: “1-5 ocak farma”, “12.01-18.01 Patoloji”, “15 Ocak Biyokimya”. Fotoğraftan okunan yazıyı burada düzeltebilirsin.")
+                }
+                Section {
+                    if found.isEmpty {
+                        Text("Henüz tarihli bir konu bulamadım.").foregroundStyle(.secondary)
+                    }
+                    ForEach($found) { $b in
+                        HStack {
+                            Button {
+                                if skipped.contains(b.id) { skipped.remove(b.id) } else { skipped.insert(b.id) }
+                            } label: {
+                                Image(systemName: skipped.contains(b.id) ? "circle" : "checkmark.circle.fill")
+                                    .foregroundStyle(skipped.contains(b.id) ? .secondary : accent)
+                            }.buttonStyle(.borderless)
+                            VStack(alignment: .leading, spacing: 2) {
+                                TextField("Konu", text: $b.topic).font(.headline)
+                                Text(span(b)).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } header: { Text("Anladıklarım (\(found.count - skipped.count))") } footer: {
+                    if !found.isEmpty { Text("Eklemek istemediklerinin işaretini kaldır. Konu adlarını burada düzeltebilirsin.") }
+                }
+            }
+            .navigationTitle("Programı ekle").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Ekle") {
+                        var plan = board.studyPlan
+                        for b in found where !skipped.contains(b.id) && !b.topic.trimmingCharacters(in: .whitespaces).isEmpty { plan.set(b) }
+                        board.saveStudy(plan)
+                        dismiss()
+                    }.disabled(found.count == skipped.count)
+                }
+            }
+            .onAppear { reparse() }
+            .onChange(of: text) { _, _ in reparse() }
+        }
+    }
+
+    private func reparse() {
+        found = StudyText.parse(text)
+        skipped = []
+    }
+
+    private func span(_ b: StudyBlock) -> String {
+        if b.isSingleDay { return b.start.formatted(.dateTime.weekday(.wide).day().month(.wide)) }
+        return "\(b.start.formatted(.dateTime.day().month(.wide))) – \(b.end.formatted(.dateTime.day().month(.wide)))"
+    }
+}
+
+struct ExamEditor: View {
+    @EnvironmentObject private var board: Board
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var hasDate = true
+    @State private var date = TurkeyCalendar.cal.date(byAdding: .month, value: 1, to: .now) ?? .now
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Sınavın adı (ör. TUS)", text: $title)
+                Toggle("Sınav tarihi var", isOn: $hasDate)
+                if hasDate { DatePicker("Tarih", selection: $date, displayedComponents: .date) }
+            }
+            .navigationTitle("Sınav").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Kaydet") {
+                        var plan = board.studyPlan
+                        plan.examTitle = title.trimmingCharacters(in: .whitespaces).isEmpty ? nil : title
+                        plan.examDate = hasDate ? date : nil
+                        board.saveStudy(plan)
+                        dismiss()
+                    }
+                }
+            }
+            .onAppear {
+                title = board.studyPlan.examTitle ?? ""
+                hasDate = board.studyPlan.examDate != nil || board.studyPlan.examTitle == nil
+                if let d = board.studyPlan.examDate { date = d }
+            }
+        }
     }
 }

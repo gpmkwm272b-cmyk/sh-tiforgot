@@ -197,3 +197,18 @@ struct GymCard: ActivityAttributes {
     }
     var started: Date
 }
+
+#if MAIN_APP || SHARE_EXTENSION
+enum StudyStore {
+    static func location() throws -> URL {
+        try Archive.location().deletingLastPathComponent().appendingPathComponent("study.json")
+    }
+    static func read() -> StudyPlan {
+        guard let url = try? location(), let data = try? Data(contentsOf: url) else { return StudyPlan() }
+        return (try? JSONDecoder().decode(StudyPlan.self, from: data)) ?? StudyPlan()
+    }
+    static func write(_ plan: StudyPlan) throws {
+        try JSONEncoder().encode(plan).write(to: location(), options: .atomic)
+    }
+}
+#endif
