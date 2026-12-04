@@ -4300,7 +4300,7 @@ struct GymSheet: View {
                          : "Süre bitince gerçek alarm çalar, telefon sessizdeyken bile.")
                 }
             }
-            .navigationTitle("YGWB").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("You Gotta Work B.tch").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Kapat") { dismiss() } } }
             .task { await gym.refresh() }
             .onAppear { exercises = WorkoutText.parse(programText, defaultRest: defaultRest) }
