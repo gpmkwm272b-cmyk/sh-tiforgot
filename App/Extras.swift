@@ -3280,6 +3280,18 @@ enum HealthSync {
         return (log, summary)
     }
 
+    @MainActor private static var queue: Task<Void, Never>?
+
+    /// Runs pushes one after another, so two quick saves can't interleave their deletes and
+    /// writes (which would leave duplicates in Health).
+    @MainActor static func enqueue(_ log: CycleLog) {
+        let previous = queue
+        queue = Task.detached {
+            await previous?.value
+            await push(log)
+        }
+    }
+
     /// Replaces this app's records in Apple Health with the current log (last year only).
     static func push(_ log: CycleLog, now: Date = .now) async {
         let cal = TurkeyCalendar.cal
@@ -3713,7 +3725,7 @@ struct CycleScreen: View {
         try? CycleStore.write(log)
         WidgetCenter.shared.reloadTimelines(ofKind: "cycle")
         board.refresh()
-        if log.healthSync == true && !log.forPartner { let copy = log; Task.detached { await HealthSync.push(copy) } }
+        if log.healthSync == true && !log.forPartner { HealthSync.enqueue(log) }
     }
 
     private func whoButton(_ emoji: String, _ title: String, partner: Bool) -> some View {
@@ -3734,7 +3746,7 @@ struct CycleScreen: View {
         if partner && log.healthSync == true {
             log.healthSync = false
             healthNote = nil
-            Task.detached { await HealthSync.push(CycleLog()) }
+            HealthSync.enqueue(CycleLog())
         }
         save()
     }
@@ -3872,7 +3884,7 @@ struct CycleSettings: View {
                     // A partner's cycle must not sit in your own Apple Health: remove what this app wrote there.
                     if partner && log.healthSync == true {
                         log.healthSync = false
-                        Task.detached { await HealthSync.push(CycleLog()) }
+                        HealthSync.enqueue(CycleLog())
                     }
                     save()
                 })) {
@@ -4628,6 +4640,10 @@ struct StudyScreen: View {
             .sheet(item: $editing) { StudyBlockEditor(block: $0).environmentObject(board) }
             .sheet(isPresented: $editingExam) { ExamEditor().environmentObject(board) }
             .sheet(item: $importing) { StudyImportSheet(text: $0.text).environmentObject(board) }
+            // Each tab shows the messages raised while it is in front.
+            .alert("Çalışma programı", isPresented: Binding(get: { board.tab == 2 && board.message != nil }, set: { if !$0 { board.message = nil } })) {
+                Button("Tamam") { board.message = nil }
+            } message: { Text(board.message ?? "") }
             .task(id: photoPick) {
                 guard let pick = photoPick else { return }
                 reading = true

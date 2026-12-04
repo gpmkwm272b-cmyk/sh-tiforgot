@@ -386,9 +386,11 @@ extension AlertPlan {
                 }
                 return out
             }()
-            let places = Array(placesAll.prefix(10))
-            let noteNotices = Array(noteNoticesAll.prefix(6))
-            let deadlineRequests = Array(deadlineSoonest.prefix(8))
+            // iOS keeps only 64 pending notifications. Extras are capped so that, even all together
+            // (places 8, lists 4, deadlines 6, exit 8, cycle 3, study 3, routines 2, backup, parking), tasks keep 16+.
+            let places = Array(placesAll.prefix(8))
+            let noteNotices = Array(noteNoticesAll.prefix(4))
+            let deadlineRequests = Array(deadlineSoonest.prefix(6))
             let extrasCount = places.count + noteNotices.count + deadlineRequests.count + cycleRequests.count + routineRequests.count + exitRequests.count + backupRequests.count + studyRequests.count + (parkRequest == nil ? 0 : 1)
             let budget = max(16, 64 - extrasCount)
             let taskPlan = make(items, now: now, capacity: budget)

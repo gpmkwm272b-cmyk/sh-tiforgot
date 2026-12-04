@@ -147,6 +147,7 @@ struct CalendarScreen: View {
                     Text(year < 2022 ? "Bu yıl için yalnızca kişisel kayıtlar gösteriliyor." : "Bu yıl için doğrulanmış dinî gün verisi yüklü değil.").font(.footnote)
                 }
             }
+            .scrollDisabled(dragAnchor != nil)   // a range drag must not scroll the list
             .navigationTitle("Takvim")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Bugün") { board.calendarDate = .now }.bold() }
@@ -360,7 +361,8 @@ struct CalendarScreen: View {
                             .lineLimit(shown.count == 1 ? 2 : 1).minimumScaleFactor(0.6).multilineTextAlignment(.center)
                     }
                 }.frame(height: 26, alignment: .top)
-                Color.clear.frame(height: 34)   // room for the study bands drawn over the grid
+                // Room for the study bands drawn over the grid, only in weeks that have a topic.
+                Color.clear.frame(height: board.studyPlan.blocks(inWeek: StudyPlan.weekStart(date)).isEmpty ? 0 : 34)
             }
             .padding(.vertical, 3)
             .frame(maxWidth: .infinity, minHeight: 84, alignment: .top)
