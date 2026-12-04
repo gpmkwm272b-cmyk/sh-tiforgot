@@ -3445,9 +3445,23 @@ struct CycleScreen: View {
         let p = prediction
         let tint = CycleHero.tint(log)
         return List {
+            if log.whoChosen != true {
+                // Asked up front so nobody logs a partner's cycle as their own.
+                Section {
+                    Text("Kimin döngüsünü takip ediyorsun?").font(.headline)
+                    HStack(spacing: 10) {
+                        whoButton("🌸", "Kendim", partner: false)
+                        whoButton("🧛", "Partnerim", partner: true)
+                    }.padding(.vertical, 4)
+                } footer: { Text("Sonra buradan değiştirebilirsin.") }
+            }
             Section {
                 CycleHero(log: log, p: p, insights: insights)
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                Picker("Kimin döngüsü", selection: Binding(get: { log.forPartner }, set: { setPartner($0) })) {
+                    Text("🌸 Kendim").tag(false)
+                    Text("🧛 Partnerim").tag(true)
+                }.pickerStyle(.segmented).listRowBackground(Color.clear)
             }
             Section {
                 if log.predictsPeriods, let next = p.nextStarts.first {
@@ -3691,6 +3705,29 @@ struct CycleScreen: View {
         if log.healthSync == true && !log.forPartner { let copy = log; Task.detached { await HealthSync.push(copy) } }
     }
 
+    private func whoButton(_ emoji: String, _ title: String, partner: Bool) -> some View {
+        Button { setPartner(partner) } label: {
+            VStack(spacing: 6) {
+                Text(emoji).font(.system(size: 36))
+                Text(title).font(.headline).foregroundStyle(.primary)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 14)
+            .background((partner ? Color.red : Color.pink).opacity(0.15), in: RoundedRectangle(cornerRadius: 16))
+        }.buttonStyle(.plain)
+    }
+
+    /// Own cycle or a partner's. A partner's cycle must not sit in your own Apple Health.
+    private func setPartner(_ partner: Bool) {
+        log.forPartner = partner
+        log.whoChosen = true
+        if partner && log.healthSync == true {
+            log.healthSync = false
+            healthNote = nil
+            Task.detached { await HealthSync.push(CycleLog()) }
+        }
+        save()
+    }
+
     /// Turning sync on asks for permission, brings in Health's history and writes ours back.
     private func setHealth(_ on: Bool) async {
         guard on else { log.healthSync = false; save(); healthNote = nil; return }
@@ -3820,6 +3857,7 @@ struct CycleSettings: View {
             if log.enabled {
                 Picker("Kimin için", selection: Binding(get: { log.forPartner }, set: { partner in
                     log.forPartner = partner
+                    log.whoChosen = true
                     // A partner's cycle must not sit in your own Apple Health: remove what this app wrote there.
                     if partner && log.healthSync == true {
                         log.healthSync = false

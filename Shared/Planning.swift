@@ -564,6 +564,8 @@ struct CycleLog: Codable, Equatable {
     var days: [DayLog]?
     var factor: Factor?
     var healthSync: Bool?
+    /// "Kendim / Partnerim" was chosen on the cycle screen (asked once, up front).
+    var whoChosen: Bool?
     /// Where the last Apple Health read stopped, per record type; later reads only take records
     /// added since, so something deleted here does not come back from Health.
     var healthAnchors: [String: Data]?
