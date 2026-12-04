@@ -64,7 +64,7 @@ struct CalendarScreen: View {
                 Section {
                     ForEach(board.studyPlan.blocks(on: selected)) { block in
                         Button { board.tab = 2 } label: {
-                            Label(block.topic, systemImage: "book.closed.fill").foregroundStyle(.indigo)
+                            Label { Text(block.topic).foregroundStyle(.primary) } icon: { Image(systemName: "book.closed.fill").foregroundStyle(StudyColor.of(block)) }
                         }
                     }
                     ForEach(agenda) { entry in
@@ -236,7 +236,63 @@ struct CalendarScreen: View {
         }
         .coordinateSpace(name: "monthGrid")
         .onPreferenceChange(DayFrameKey.self) { cellFrames = $0 }
+        .overlay(alignment: .topLeading) { studyOverlay(first: first, count: count) }
         .simultaneousGesture(rangeGesture)
+    }
+
+    /// One piece of a study topic's band: the days it covers in one week row of the month.
+    private struct BandPiece: Identifiable {
+        let id: String
+        let rect: CGRect
+        let color: Color
+        let title: String
+        let roundStart: Bool
+        let roundEnd: Bool
+    }
+
+    /// Study topics as single coloured bands across their days, with the name written once in
+    /// the middle; a band that crosses into the next week continues on the next row.
+    private func bandPieces(first: Date, count: Int) -> [BandPiece] {
+        let days = (0..<count).map { TurkeyCalendar.offset(first, $0) }
+        guard let monthEnd = days.last else { return [] }
+        let blocks = board.studyPlan.blocks.filter { $0.start <= monthEnd && $0.end >= first }
+        var pieces: [BandPiece] = []
+        var lanes: [Date: Int] = [:]   // week start → next free lane
+        for b in blocks {
+            let covered = days.filter { b.covers($0) }
+            let rows = Dictionary(grouping: covered) { StudyPlan.weekStart($0) }
+            for (week, rowDays) in rows {
+                guard let s = rowDays.min(), let e = rowDays.max(),
+                      let fs = cellFrames[s], let fe = cellFrames[e] else { continue }
+                let lane = lanes[week, default: 0]
+                guard lane < 2 else { continue }
+                lanes[week] = lane + 1
+                let height: CGFloat = 15
+                let y = fs.maxY - 3 - CGFloat(2 - lane) * (height + 2)
+                pieces.append(BandPiece(id: "\(b.id)-\(week.timeIntervalSince1970)",
+                                        rect: CGRect(x: fs.minX + 2, y: y, width: fe.maxX - fs.minX - 4, height: height),
+                                        color: StudyColor.of(b), title: b.topic,
+                                        roundStart: cal.isDate(s, inSameDayAs: b.start), roundEnd: cal.isDate(e, inSameDayAs: b.end)))
+            }
+        }
+        return pieces
+    }
+
+    private func studyOverlay(first: Date, count: Int) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(bandPieces(first: first, count: count)) { piece in
+                UnevenRoundedRectangle(topLeadingRadius: piece.roundStart ? 6 : 1, bottomLeadingRadius: piece.roundStart ? 6 : 1,
+                                       bottomTrailingRadius: piece.roundEnd ? 6 : 1, topTrailingRadius: piece.roundEnd ? 6 : 1)
+                    .fill(piece.color)
+                    .overlay(
+                        Text(piece.title).font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                            .lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 4)
+                    )
+                    .frame(width: max(0, piece.rect.width), height: piece.rect.height)
+                    .offset(x: piece.rect.minX, y: piece.rect.minY)
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     /// Hold on a day, then drag across days: the range is highlighted, and letting go asks what to add.
@@ -268,7 +324,6 @@ struct CalendarScreen: View {
         var labels = ordered.map { DayLabel(text: $0.annualID == nil ? TurkeyCalendar.short($0.title) : $0.title, color: color($0), bold: $0.annualID != nil) }
         labels = board.deadlines.filter { $0.finished == nil && cal.isDate($0.due, inSameDayAs: date) }
             .map { DayLabel(text: "⏳ " + $0.title, color: .red, bold: true) } + labels
-        labels += board.studyPlan.blocks(on: date).map { DayLabel(text: "📚 " + $0.topic, color: .indigo, bold: false) }
         if showPhone {
             labels += phone.events(on: date).map { DayLabel(text: $0.title ?? "", color: Color(cgColor: $0.calendar.cgColor), bold: false) }
         }
@@ -305,6 +360,7 @@ struct CalendarScreen: View {
                             .lineLimit(shown.count == 1 ? 2 : 1).minimumScaleFactor(0.6).multilineTextAlignment(.center)
                     }
                 }.frame(height: 26, alignment: .top)
+                Color.clear.frame(height: 34)   // room for the study bands drawn over the grid
             }
             .padding(.vertical, 3)
             .frame(maxWidth: .infinity, minHeight: 84, alignment: .top)

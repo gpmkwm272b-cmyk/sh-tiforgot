@@ -930,6 +930,17 @@ struct StudyBlock: Codable, Equatable, Identifiable {
     var note = ""
     /// Minutes studied on this topic (from YGWB later on).
     var minutes: Int?
+    /// A chosen colour (index into the palette); without one the topic picks its own.
+    var color: Int?
+
+    /// Same topic, same colour: taken from the topic's name unless one was chosen.
+    var colorIndex: Int {
+        if let color { return color }
+        let key = topic.lowercased(with: Locale(identifier: "tr_TR")).trimmingCharacters(in: .whitespaces)
+        var h: UInt64 = 1469598103934665603
+        for b in key.utf8 { h = (h ^ UInt64(b)) &* 1099511628211 }
+        return Int(h % 8)
+    }
 
     var progress: Double { items.isEmpty ? 0 : Double(items.filter(\.done).count) / Double(items.count) }
     var isEmpty: Bool { topic.trimmingCharacters(in: .whitespaces).isEmpty && items.isEmpty && note.isEmpty }

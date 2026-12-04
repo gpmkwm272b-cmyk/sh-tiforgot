@@ -4671,13 +4671,16 @@ struct StudyScreen: View {
                         HStack {
                             Text(block.topic).font(.title3.bold()).foregroundStyle(.primary)
                             Spacer()
-                            Text(span(block)).font(.caption).foregroundStyle(.secondary)
+                            Text(span(block)).font(.caption.bold()).foregroundStyle(.secondary)
                         }
                     }.buttonStyle(.plain)
                     if !block.items.isEmpty {
-                        ProgressView(value: block.progress).tint(accent)
+                        ProgressView(value: block.progress).tint(StudyColor.of(block))
                     }
-                }.padding(.vertical, 2)
+                }
+                .padding(12)
+                .background(StudyColor.of(block).opacity(0.18), in: RoundedRectangle(cornerRadius: 14))
+                .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
                 ForEach(block.items) { item in
                     Button { toggle(item.id, in: block) } label: {
                         HStack {
@@ -4707,8 +4710,9 @@ struct StudyScreen: View {
 
     private func blockRow(_ b: StudyBlock) -> some View {
         Button { editing = b } label: {
-            HStack(alignment: .firstTextBaseline) {
-                Text(span(b)).font(.caption.bold().monospacedDigit()).foregroundStyle(.secondary).frame(width: 92, alignment: .leading)
+            HStack(alignment: .center) {
+                RoundedRectangle(cornerRadius: 2).fill(StudyColor.of(b)).frame(width: 5, height: 30)
+                Text(span(b)).font(.caption.bold().monospacedDigit()).foregroundStyle(.secondary).frame(width: 88, alignment: .leading)
                 Text(b.topic).font(.headline).foregroundStyle(.primary).lineLimit(2)
                 Spacer()
                 if !b.items.isEmpty {
@@ -4759,6 +4763,17 @@ struct StudyBlockEditor: View {
             Form {
                 Section("Konu") {
                     TextField("ör. Farmakoloji: Antibiyotikler", text: $block.topic, axis: .vertical)
+                    HStack(spacing: 8) {
+                        ForEach(StudyColor.palette.indices, id: \.self) { i in
+                            Button { block.color = i } label: {
+                                Circle().fill(StudyColor.palette[i]).frame(width: 26, height: 26)
+                                    .overlay(Circle().stroke(Color.primary, lineWidth: block.colorIndex == i ? 2.5 : 0))
+                            }.buttonStyle(.borderless)
+                        }
+                    }
+                    if block.color != nil {
+                        Button("Rengi konu seçsin") { block.color = nil }.font(.footnote)
+                    }
                 }
                 Section {
                     Toggle("Tek gün", isOn: Binding(get: { block.isSingleDay }, set: { one in
@@ -4930,4 +4945,19 @@ struct ExamEditor: View {
             }
         }
     }
+}
+
+/// Colours for study topics: bright enough for a band, readable in light and dark mode.
+enum StudyColor {
+    static let palette: [Color] = [
+        Color(red: 0.95, green: 0.45, blue: 0.35),   // coral
+        Color(red: 0.25, green: 0.60, blue: 0.95),   // blue
+        Color(red: 0.30, green: 0.75, blue: 0.45),   // green
+        Color(red: 0.70, green: 0.45, blue: 0.90),   // purple
+        Color(red: 0.98, green: 0.70, blue: 0.20),   // amber
+        Color(red: 0.20, green: 0.75, blue: 0.75),   // teal
+        Color(red: 0.92, green: 0.40, blue: 0.65),   // pink
+        Color(red: 0.55, green: 0.60, blue: 0.70),   // slate
+    ]
+    static func of(_ block: StudyBlock) -> Color { palette[block.colorIndex % palette.count] }
 }
