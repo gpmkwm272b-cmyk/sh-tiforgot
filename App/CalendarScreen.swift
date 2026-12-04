@@ -8,7 +8,35 @@ struct CalendarScreen: View {
     @State private var jump = false
     @StateObject private var phone = PhoneCalendar.shared
     @AppStorage("showPhoneCalendar") private var showPhone = false
+    // Press and drag across days to pick a range, then choose what to add to it.
+    @State private var dragAnchor: Date?
+    @State private var dragCurrent: Date?
+    @State private var pickedRange: ClosedRange<Date>?
+    @State private var studyDraft: StudyBlock?
+    @State private var cellFrames: [Date: CGRect] = [:]
     private let cal = TurkeyCalendar.cal
+
+    private struct DayFrameKey: PreferenceKey {
+        static var defaultValue: [Date: CGRect] = [:]
+        static func reduce(value: inout [Date: CGRect], nextValue: () -> [Date: CGRect]) {
+            value.merge(nextValue()) { $1 }
+        }
+    }
+
+    private func day(at point: CGPoint) -> Date? {
+        cellFrames.first { $0.value.contains(point) }?.key
+    }
+
+    private func inDrag(_ date: Date) -> Bool {
+        guard let a = dragAnchor, let c = dragCurrent else { return false }
+        return min(a, c) <= date && date <= max(a, c)
+    }
+
+    private var rangeTitle: String {
+        guard let r = pickedRange else { return "" }
+        if cal.isDate(r.lowerBound, inSameDayAs: r.upperBound) { return r.lowerBound.formatted(.dateTime.day().month(.wide)) }
+        return "\(r.lowerBound.formatted(.dateTime.day().month(.wide))) – \(r.upperBound.formatted(.dateTime.day().month(.wide)))"
+    }
     private var selected: Date { cal.startOfDay(for: board.calendarDate) }
     private var year: Int { cal.component(.year, from: selected) }
 
@@ -140,6 +168,25 @@ struct CalendarScreen: View {
             .task(id: year) { if showPhone { phone.load(year: year) } }
             .sheet(isPresented: $showAnnuals) { AnnualList() }
             .sheet(item: $annual) { AnnualEditor(day: $0) }
+            .sheet(item: $studyDraft) { StudyBlockEditor(block: $0).environmentObject(board) }
+            .confirmationDialog(rangeTitle, isPresented: Binding(get: { pickedRange != nil }, set: { if !$0 { pickedRange = nil } }),
+                                titleVisibility: .visible) {
+                Button("Çalışma konusu ekle") {
+                    if let r = pickedRange { studyDraft = StudyBlock(start: r.lowerBound, end: r.upperBound) }
+                    pickedRange = nil
+                }
+                Button("Görev ekle") {
+                    if let r = pickedRange {
+                        var item = Reminder()
+                        item.start = cal.date(bySettingHour: 9, minute: 0, second: 0, of: r.lowerBound) ?? r.lowerBound
+                        // A range becomes a task that stays listed until the end of its last day.
+                        if r.upperBound > r.lowerBound { item.end = cal.date(byAdding: .day, value: 1, to: r.upperBound) }
+                        edit = item
+                    }
+                    pickedRange = nil
+                }
+                Button("Vazgeç", role: .cancel) { pickedRange = nil }
+            }
             .sheet(item: $edit) { item in
                 if item.meeting == true {
                     MeetingForm(item: item, confirmed: true, finish: { edit = nil; board.load() }, cancel: { edit = nil })
@@ -179,9 +226,36 @@ struct CalendarScreen: View {
             // Blank cells and days need distinct ids, or the grid drops the first days of the month.
             ForEach((0..<padding).map { -1 - $0 }, id: \.self) { _ in Color.clear.frame(height: 84) }
             ForEach(Array(0..<count), id: \.self) { index in
-                dayCell(TurkeyCalendar.offset(first, index), number: index + 1, entries: entries)
+                let date = TurkeyCalendar.offset(first, index)
+                dayCell(date, number: index + 1, entries: entries)
+                    .background(GeometryReader { g in
+                        Color.clear.preference(key: DayFrameKey.self, value: [date: g.frame(in: .named("monthGrid"))])
+                    })
+                    .overlay(RoundedRectangle(cornerRadius: 10).fill(accent.opacity(inDrag(date) ? 0.35 : 0)).allowsHitTesting(false))
             }
         }
+        .coordinateSpace(name: "monthGrid")
+        .onPreferenceChange(DayFrameKey.self) { cellFrames = $0 }
+        .simultaneousGesture(rangeGesture)
+    }
+
+    /// Hold on a day, then drag across days: the range is highlighted, and letting go asks what to add.
+    private var rangeGesture: some Gesture {
+        LongPressGesture(minimumDuration: 0.35)
+            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("monthGrid")))
+            .onChanged { value in
+                guard case .second(true, let drag?) = value, let d = day(at: drag.location) else { return }
+                if dragAnchor == nil {
+                    dragAnchor = d
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                }
+                if d != dragCurrent { dragCurrent = d; UISelectionFeedbackGenerator().selectionChanged() }
+            }
+            .onEnded { _ in
+                if let a = dragAnchor, let c = dragCurrent { pickedRange = min(a, c)...max(a, c) }
+                dragAnchor = nil
+                dragCurrent = nil
+            }
     }
 
     private struct DayLabel { let text: String; let color: Color; let bold: Bool }

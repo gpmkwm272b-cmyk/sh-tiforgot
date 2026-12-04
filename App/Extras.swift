@@ -845,7 +845,7 @@ enum Tour {
         TourPage(icon: "tray.full.fill", title: "Geçmiş",
                  text: "Yaptığın işler Geçmiş’te durur. ⋯ ile geri yükle ya da tamamen sil."),
         TourPage(icon: "calendar", title: "Takvim ve özel günler",
-                 text: "Bayramlar, tatiller, doğum günlerin ve görevlerin tek takvimde. Doğum günlerini 2 gün ve 1 gün önce, pazar akşamı da haftanın özetini hatırlatırım."),
+                 text: "Bayramlar, tatiller, doğum günlerin ve görevlerin tek takvimde. Doğum günlerini 2 gün ve 1 gün önce, pazar akşamı da haftanın özetini hatırlatırım. Bir güne basılı tutup diğer günlere sürüklersen o günlere çalışma konusu ya da görev ekleyebilirsin."),
         TourPage(icon: "pin.fill", title: "Hep gözünün önünde",
                  text: "Bir görevi bildirim merkezine sabitle. Kontrol Merkezi’ne düğme ekle ya da Siri’ye “Sh.t I Forgot görev ekle” de."),
         TourPage(icon: "externaldrive.fill", title: "Kayıtların sende",
