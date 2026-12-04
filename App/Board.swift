@@ -274,10 +274,16 @@ final class Board: ObservableObject {
             reportCard("Canlı Etkinlikler kapalı. iPhone Ayarlar > Sh.t I Forgot > Canlı Etkinlikler’i aç.")
             return
         }
+        // iOS starts a card only while the app is fully in front. During launch, or when this runs
+        // from a notification or a card button in the background, wait: becoming active syncs again.
+        guard UIApplication.shared.applicationState == .active else { return }
         do {
             _ = try Activity.request(attributes: TaskCard(id: TaskCard.dayCardID), content: ActivityContent(state: state, staleDate: nil), pushType: nil)
             cardProblem = nil
-        } catch { reportCard("Bildirim merkezine kart konamadı: " + error.localizedDescription) }
+        } catch {
+            if case .visibility? = error as? ActivityAuthorizationError { return }   // not in front: retried on activation
+            reportCard("Bildirim merkezine kart konamadı: " + error.localizedDescription)
+        }
     }
 
     /// Ends every card and builds them again (Settings button for when something looks stuck).
