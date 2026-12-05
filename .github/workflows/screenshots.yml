@@ -5,7 +5,7 @@ on:
 
 jobs:
   shots:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -48,7 +48,7 @@ jobs:
         run: |
           mkdir -p shots
           n=1
-          for scene in home today calendar routine park wake tour; do
+          for scene in home today calendar study routine wake tour; do
             xcrun simctl terminate "$UDID" "$BUNDLE" || true
             xcrun simctl launch "$UDID" "$BUNDLE" -screenshots -scene "$scene" -AppleLanguages "(tr)" -AppleLocale tr_TR
             sleep 6

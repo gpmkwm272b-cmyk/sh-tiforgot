@@ -1230,6 +1230,17 @@ enum Demo {
         var thesis = Deadline(title: "Tez teslimi", due: at(9, 17))
         thesis.steps = [Deadline.Step(title: "Literatür taraması", done: true), Deadline.Step(title: "Taslak", due: at(4, 9)), Deadline.Step(title: "Son okuma", due: at(8, 9))]
         try? DeadlineStore.write([thesis])
+        // A study plan for the "study" screenshot.
+        var study = StudyPlan()
+        let week = StudyPlan.weekStart(now)
+        func wd(_ n: Int) -> Date { cal.date(byAdding: .day, value: n, to: week)! }
+        study.set(StudyBlock(start: wd(0), end: wd(4), topic: "Farmakoloji: Antibiyotikler",
+                             items: [.init(title: "Beta-laktamlar", done: true), .init(title: "Makrolidler", done: true), .init(title: "Kinolonlar")]))
+        study.set(StudyBlock(start: wd(5), end: wd(5), topic: "Haftalık tekrar"))
+        study.set(StudyBlock(start: wd(7), end: wd(11), topic: "Mikrobiyoloji"))
+        study.set(StudyBlock(start: wd(14), end: wd(20), topic: "Patoloji"))
+        study.examTitle = "TUS"; study.examDate = cal.date(byAdding: .day, value: 87, to: today)
+        try? StudyStore.write(study)
     }
 }
 

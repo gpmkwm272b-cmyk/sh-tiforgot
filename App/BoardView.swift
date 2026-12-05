@@ -42,7 +42,7 @@ struct ForgotApp: App {
                 .environment(\.locale, Locale(identifier: "tr_TR"))
                 .onAppear {
                     board.load()
-                    if let scene = Demo.scene { if scene == "calendar" { board.tab = 1 } else { board.quickAction = scene } }
+                    if let scene = Demo.scene { if scene == "calendar" { board.tab = 1 } else if scene == "study" { board.tab = 2 } else { board.quickAction = scene } }
                 }
                 .onChange(of: phase) { _, value in
                     if value == .active { board.load(); Task { await Gym.shared.refresh() } }
