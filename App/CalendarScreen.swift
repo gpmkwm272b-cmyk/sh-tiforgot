@@ -220,19 +220,32 @@ struct CalendarScreen: View {
         let first = cal.dateInterval(of: .month, for: selected)!.start
         let padding = (cal.component(.weekday, from: first) + 5) % 7
         let count = cal.range(of: .day, in: .month, for: first)!.count
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 6) {
-            ForEach(["Pzt","Sal","Çar","Per","Cum","Cmt","Paz"], id: \.self) {
-                Text($0).font(.caption.bold()).foregroundStyle(["Cmt", "Paz"].contains($0) ? Color.secondary : Color.primary)
+        // Plain rows of seven (not a lazy grid): inside a List a lazy grid mis-measures its height
+        // and leaves a large empty space above the month.
+        let cells: [Int?] = Array(repeating: nil, count: padding) + (0..<count).map { Optional($0) }
+        let rows = stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<min($0 + 7, cells.count)]) }
+        return VStack(spacing: 6) {
+            HStack(spacing: 2) {
+                ForEach(["Pzt","Sal","Çar","Per","Cum","Cmt","Paz"], id: \.self) {
+                    Text($0).font(.caption.bold()).foregroundStyle(["Cmt", "Paz"].contains($0) ? Color.secondary : Color.primary)
+                        .frame(maxWidth: .infinity)
+                }
             }
-            // Blank cells and days need distinct ids, or the grid drops the first days of the month.
-            ForEach((0..<padding).map { -1 - $0 }, id: \.self) { _ in Color.clear.frame(height: 84) }
-            ForEach(Array(0..<count), id: \.self) { index in
-                let date = TurkeyCalendar.offset(first, index)
-                dayCell(date, number: index + 1, entries: entries)
-                    .background(GeometryReader { g in
-                        Color.clear.preference(key: DayFrameKey.self, value: [date: g.frame(in: .named("monthGrid"))])
-                    })
-                    .overlay(RoundedRectangle(cornerRadius: 10).fill(accent.opacity(inDrag(date) ? 0.35 : 0)).allowsHitTesting(false))
+            ForEach(rows.indices, id: \.self) { r in
+                HStack(alignment: .top, spacing: 2) {
+                    ForEach(0..<7, id: \.self) { c in
+                        if c < rows[r].count, let index = rows[r][c] {
+                            let date = TurkeyCalendar.offset(first, index)
+                            dayCell(date, number: index + 1, entries: entries)
+                                .background(GeometryReader { g in
+                                    Color.clear.preference(key: DayFrameKey.self, value: [date: g.frame(in: .named("monthGrid"))])
+                                })
+                                .overlay(RoundedRectangle(cornerRadius: 10).fill(accent.opacity(inDrag(date) ? 0.35 : 0)).allowsHitTesting(false))
+                        } else {
+                            Color.clear.frame(maxWidth: .infinity, minHeight: 84)
+                        }
+                    }
+                }
             }
         }
         .coordinateSpace(name: "monthGrid")

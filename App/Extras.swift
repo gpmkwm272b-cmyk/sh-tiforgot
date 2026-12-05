@@ -4774,7 +4774,7 @@ struct StudyScreen: View {
                     Button { toggle(item.id, in: block) } label: {
                         HStack {
                             Image(systemName: item.done ? "checkmark.circle.fill" : "circle").foregroundStyle(item.done ? accent : .secondary)
-                            Text(item.title).strikethrough(item.done).foregroundStyle(item.done ? .secondary : .primary)
+                            Text(item.title).strikethrough(item.done).foregroundStyle(item.done ? Color.secondary : Color.primary)
                         }
                     }
                 }
@@ -4786,11 +4786,11 @@ struct StudyScreen: View {
         Button { editing = b } label: {
             HStack(alignment: .center) {
                 RoundedRectangle(cornerRadius: 2).fill(StudyColor.of(b)).frame(width: 5, height: 30)
-                Text(span(b)).font(.caption.bold().monospacedDigit()).foregroundStyle(.secondary).frame(width: 88, alignment: .leading)
-                Text(b.topic).font(.headline).foregroundStyle(.primary).lineLimit(2)
+                Text(span(b)).font(.caption.bold().monospacedDigit()).foregroundStyle(Color.secondary).frame(width: 88, alignment: .leading)
+                Text(b.topic).font(.headline).foregroundStyle(Color.primary).lineLimit(2)
                 Spacer()
                 if !b.items.isEmpty {
-                    Text("\(b.items.filter(\.done).count)/\(b.items.count)").font(.caption.bold().monospacedDigit()).foregroundStyle(.secondary)
+                    Text("\(b.items.filter(\.done).count)/\(b.items.count)").font(.caption.bold().monospacedDigit()).foregroundStyle(Color.secondary)
                 }
             }
         }
