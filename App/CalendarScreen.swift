@@ -282,7 +282,7 @@ struct CalendarScreen: View {
                 guard lane < 2 else { continue }
                 lanes[week] = lane + 1
                 let height: CGFloat = 15
-                let y = fs.maxY - 3 - CGFloat(2 - lane) * (height + 2)
+                let y = fs.maxY - 3 - CGFloat(lane + 1) * (height + 2)   // first band at the bottom, clear of the day labels
                 pieces.append(BandPiece(id: "\(b.id)-\(week.timeIntervalSince1970)",
                                         rect: CGRect(x: fs.minX + 2, y: y, width: fe.maxX - fs.minX - 4, height: height),
                                         color: StudyColor.of(b), title: b.topic,
