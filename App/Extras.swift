@@ -4096,6 +4096,7 @@ final class Gym: ObservableObject {
         await clearAlarms()
         let now = Date()
         session = Session(sport: false, phaseStart: now, workEnd: now.addingTimeInterval(Double(work * 60)), work: work, rest: rest)
+        await syncCard()   // the card first; the alarm may take a moment
         await ring(at: session!.workEnd!, title: "📚 Çalışma bitti", body: "Mola için COOLDOWN’a bas. Basmazsan sayaç devam eder.", then: nil)
         await syncCard()
     }
@@ -4126,6 +4127,7 @@ final class Gym: ObservableObject {
             s.resting = true
             s.restEnd = now.addingTimeInterval(Double(restSeconds))
             session = s
+            await syncCard()   // the card first; the alarm may take a moment
             let next = current.map { "\($0.name) · Set \(s.set)/\($0.sets)" } ?? "Set \(s.set)"
             await ring(at: s.restEnd!, title: "💪 Mola bitti", body: "Sıradaki: " + next, then: "work")
         } else {
@@ -4133,6 +4135,7 @@ final class Gym: ObservableObject {
             s.restEnd = now.addingTimeInterval(Double(s.rest * 60))
             s.workEnd = s.restEnd!.addingTimeInterval(Double(s.work * 60))
             session = s
+            await syncCard()
             await ring(at: s.restEnd!, title: "📚 Mola bitti", body: "Çalışmaya dön, \(s.work) dk başladı.", then: "work")
             await ring(at: s.workEnd!, title: "📚 Çalışma bitti", body: "Mola için COOLDOWN’a bas.", then: nil)
         }
@@ -4155,6 +4158,7 @@ final class Gym: ObservableObject {
             if early { s.workEnd = now.addingTimeInterval(Double(s.work * 60)) }
         }
         session = s
+        await syncCard()
         if early && !s.sport, let end = s.workEnd {
             await ring(at: end, title: "📚 Çalışma bitti", body: "Mola için COOLDOWN’a bas.", then: nil)
         }
@@ -4242,9 +4246,13 @@ final class Gym: ObservableObject {
                           detail: s.resting ? "\(s.rest) dk dinlen" : (over ? "Süre doldu, fazla çalışıyorsun 🔥" : "\(s.work) dk çalış · \(s.rest) dk mola"),
                           resting: s.resting, anchor: s.resting ? (s.restEnd ?? .now) : (s.workEnd ?? .now), sport: false)
         }
-        if let card = Activity<GymCard>.activities.first(where: { $0.activityState == .active }) {
+        // One YGWB card only: update it and close any left over from an earlier session.
+        let cards = Activity<GymCard>.activities
+        for extra in cards.dropFirst() { await extra.end(nil, dismissalPolicy: .immediate) }
+        if let card = cards.first, card.activityState == .active || card.activityState == .stale {
             await card.update(ActivityContent(state: state, staleDate: nil))
         } else if ActivityAuthorizationInfo().areActivitiesEnabled {
+            if let card = cards.first { await card.end(nil, dismissalPolicy: .immediate) }
             _ = try? Activity.request(attributes: GymCard(started: s.started), content: ActivityContent(state: state, staleDate: nil), pushType: nil)
         }
     }
@@ -4255,7 +4263,11 @@ final class Gym: ObservableObject {
         #if canImport(AlarmKit)
         if #available(iOS 26.0, *), sound != .vibrate {
             let manager = AlarmManager.shared
-            if manager.authorizationState == .notDetermined { _ = try? await manager.requestAuthorization() }
+            // Ask for alarm permission only with the app in front: from a card button in the
+            // background the question can't be shown and would hold everything up.
+            if manager.authorizationState == .notDetermined, UIApplication.shared.applicationState == .active {
+                _ = try? await manager.requestAuthorization()
+            }
             if manager.authorizationState == .authorized {
                 let alert = AlarmPresentation.Alert(title: LocalizedStringResource(stringLiteral: title),
                                                     stopButton: AlarmButton(text: "Tamam", textColor: .black, systemImageName: "checkmark"))
@@ -4664,10 +4676,15 @@ struct StudyScreen: View {
         Section {
             TextField("Ne çalışacaksın? (ör. Farmakoloji)", text: $newTopic)
                 .focused($topicFocused).submitLabel(.done).onSubmit(addNew)
-            Toggle("Tek gün", isOn: $oneDay)
+            StudyLengthChips(start: newStart, end: newEnd) { days in
+                oneDay = days == 1
+                newEnd = cal.date(byAdding: .day, value: days - 1, to: newStart)!
+            }
             DatePicker(oneDay ? "Gün" : "Başlangıç", selection: Binding(get: { newStart }, set: { d in
+                // Moving the start keeps the chosen length (3 days stays 3 days).
+                let length = max(0, cal.dateComponents([.day], from: newStart, to: newEnd).day ?? 0)
                 newStart = cal.startOfDay(for: d)
-                if newEnd < newStart { newEnd = newStart }
+                newEnd = cal.date(byAdding: .day, value: length, to: newStart)!
             }), displayedComponents: .date)
             if !oneDay {
                 DatePicker("Bitiş", selection: $newEnd, in: newStart..., displayedComponents: .date)
@@ -4817,9 +4834,9 @@ struct StudyBlockEditor: View {
                     }
                 }
                 Section {
-                    Toggle("Tek gün", isOn: Binding(get: { block.isSingleDay }, set: { one in
-                        block.end = one ? block.start : TurkeyCalendar.cal.date(byAdding: .day, value: 4, to: block.start)!
-                    }))
+                    StudyLengthChips(start: block.start, end: block.end) { days in
+                        block.end = TurkeyCalendar.cal.date(byAdding: .day, value: days - 1, to: block.start)!
+                    }
                     DatePicker(block.isSingleDay ? "Gün" : "Başlangıç", selection: Binding(get: { block.start }, set: { new in
                         let length = TurkeyCalendar.cal.dateComponents([.day], from: block.start, to: block.end).day ?? 0
                         block.start = new
@@ -5001,4 +5018,26 @@ enum StudyColor {
         Color(red: 0.55, green: 0.60, blue: 0.70),   // slate
     ]
     static func of(_ block: StudyBlock) -> Color { palette[block.colorIndex % palette.count] }
+}
+
+/// Quick lengths for a study topic: 1, 3 or 5 days, 1 or 2 weeks. The end date picker stays for anything else.
+struct StudyLengthChips: View {
+    let start: Date
+    let end: Date
+    let choose: (Int) -> Void
+    static let choices: [(days: Int, title: String)] = [(1, "1 gün"), (3, "3 gün"), (5, "5 gün"), (7, "1 hafta"), (14, "2 hafta")]
+
+    var body: some View {
+        let current = (TurkeyCalendar.cal.dateComponents([.day], from: start, to: end).day ?? 0) + 1
+        HStack(spacing: 6) {
+            ForEach(Self.choices, id: \.days) { c in
+                Button { choose(c.days) } label: {
+                    Text(c.title).font(.footnote.bold()).lineLimit(1).minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity).padding(.vertical, 8)
+                        .foregroundStyle(current == c.days ? Color.black : Color.primary)
+                        .background(current == c.days ? accent : Color(.tertiarySystemFill), in: Capsule())
+                }.buttonStyle(.borderless)
+            }
+        }
+    }
 }
