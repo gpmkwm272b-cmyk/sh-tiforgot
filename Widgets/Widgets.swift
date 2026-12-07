@@ -345,10 +345,8 @@ struct CycleFace: View {
         guard log.predictsPeriods else { return (log.factor?.title ?? "Tahmin yok", nil) }
         let cal = TurkeyCalendar.cal
         let p = CyclePrediction(log, now: entry.date)
-        guard let next = p.nextStarts.first else { return ("İlk regl tarihini gir", nil) }
-        let days = cal.dateComponents([.day], from: cal.startOfDay(for: entry.date), to: next).day ?? 0
-        let title = days <= 0 ? "Regl bugün bekleniyor" : "Regl ~\(days) gün sonra"
-        return (title, p.cycleDay(entry.date).map { "Döngünün \($0). günü" })
+        guard let head = p.headline(log, now: entry.date) else { return ("İlk regl tarihini gir", nil) }
+        return (head.title, head.sub ?? p.cycleDay(entry.date).map { "Döngünün \($0). günü" })
     }
 }
 

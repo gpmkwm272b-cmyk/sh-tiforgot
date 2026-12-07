@@ -3383,11 +3383,8 @@ enum CycleLock {
 func cycleLine(_ log: CycleLog, _ p: CyclePrediction, now: Date = .now) -> String {
     let cal = TurkeyCalendar.cal
     let today = cal.startOfDay(for: now)
-    let inPeriod = log.periods.contains { per in
-        let s = cal.startOfDay(for: per.start)
-        let e = per.end.map { cal.startOfDay(for: $0) } ?? cal.date(byAdding: .day, value: Int(p.averagePeriod) - 1, to: s)!
-        return today >= s && today <= e
-    }
+    // Only a period still going on; one marked over (even today) moves on to the next.
+    let inPeriod = p.ongoing(log, now: now) != nil
     let daysToNext = p.nextStarts.first.map { cal.dateComponents([.day], from: today, to: $0).day ?? 99 } ?? 99
     let level = p.fertility(now)
     if log.forPartner {
@@ -3417,10 +3414,9 @@ struct CycleCard: View {
                 if log.faceID {
                     Text(log.forPartner ? "Partnerimin döngüsü" : "Döngüm").font(.headline)
                     Text("Görmek için dokun 🔒").font(.caption).foregroundStyle(.secondary)
-                } else if let next = p.nextStarts.first {
-                    let days = cal.dateComponents([.day], from: cal.startOfDay(for: .now), to: next).day ?? 0
-                    Text(days <= 0 ? "Regl bugün bekleniyor" : "Regl ~\(days) gün sonra").font(.headline)
-                    Text(cycleLine(log, p)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                } else if let head = p.headline(log) {
+                    Text(head.title).font(.headline)
+                    Text(head.sub ?? cycleLine(log, p)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 } else {
                     Text(log.forPartner ? "Partnerinin döngüsü" : "Döngü takibi").font(.headline)
                     Text("İlk regl tarihini gir").font(.caption).foregroundStyle(.secondary)

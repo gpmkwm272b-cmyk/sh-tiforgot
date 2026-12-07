@@ -262,6 +262,13 @@ struct BoardView: View {
                     board.load()
                 }
             }
+            // "Today" must follow the clock: the sleep above pauses while the app is in the background,
+            // so a tick from yesterday kept showing as done today.
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in tick = .now }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                tick = .now
+                board.load()
+            }
         }.tint(accent)
     }
 

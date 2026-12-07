@@ -312,3 +312,21 @@ precondition(read1[4].start == TurkeyCalendar.date(2027, 2, 28) && read1[4].end 
 let read2 = StudyText.parse("6 – 10 Oca: Mikrobiyoloji • 11-17 Ocak Anatomi", now: dec)
 precondition(read2.map(\.topic) == ["Mikrobiyoloji", "Anatomi"], "short month and separators \(read2.map(\.topic))")
 print("Çalışma programı ve yazılı plan okuma doğrulandı.")
+
+// Ongoing period: the card shows its end, not the next start; a period marked over shows the next.
+var running = CycleLog()
+running.periods = [.init(start: TurkeyCalendar.date(2027, 1, 1), end: TurkeyCalendar.date(2027, 1, 4)),
+                   .init(start: TurkeyCalendar.date(2027, 1, 29), end: nil)]
+let day2 = TurkeyCalendar.cal.date(byAdding: .hour, value: 12, to: TurkeyCalendar.date(2027, 1, 30))!
+let runP = CyclePrediction(running, now: day2)
+precondition(runP.ongoing(running, now: day2).map { $0.day == 2 && $0.left == 2 } == true, "4-day average, day 2")
+precondition(runP.headline(running, now: day2)?.title == "Regl · 2. gün")
+running.periods[1].end = day2
+precondition(CyclePrediction(running, now: day2).headline(running, now: day2)?.title.hasPrefix("Regl ~") == true)
+// An open period left unmarked does not swallow next month's bleeding.
+var forgotten = CycleLog()
+forgotten.periods = [.init(start: TurkeyCalendar.date(2027, 1, 1), end: nil)]
+let feb = TurkeyCalendar.date(2027, 1, 29)
+forgotten.markBleeding(feb, now: feb)
+precondition(forgotten.periods.count == 2 && forgotten.periods[0].end != nil, "new period after a forgotten one")
+print("Süren regl ve unutulan bitiş doğrulandı.")

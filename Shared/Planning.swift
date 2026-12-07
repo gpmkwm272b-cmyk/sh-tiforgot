@@ -612,6 +612,15 @@ struct CycleLog: Codable, Equatable {
         let cal = TurkeyCalendar.cal
         let d = cal.startOfDay(for: day)
         func dayOf(_ x: Date) -> Date { cal.startOfDay(for: x) }
+        // A period never marked over ends at its usual length once bleeding is logged well past it,
+        // so next month's bleeding starts a new period instead of falling "inside" the old one.
+        let usual = max(1, Int(CyclePrediction(self, now: now).averagePeriod.rounded()))
+        for i in periods.indices where periods[i].end == nil {
+            let s = dayOf(periods[i].start)
+            if let limit = cal.date(byAdding: .day, value: 11, to: s), d > limit {
+                periods[i].end = cal.date(byAdding: .day, value: usual - 1, to: s)
+            }
+        }
         // Already inside a period (an ongoing one counts up to today).
         if periods.contains(where: { dayOf($0.start) <= d && d <= dayOf($0.end ?? now) }) { return }
         if let i = periods.firstIndex(where: { $0.end.map { cal.date(byAdding: .day, value: 1, to: dayOf($0))! == d } ?? false }) {
@@ -764,6 +773,31 @@ struct CyclePrediction {
             }
         }
         nextStarts = next
+    }
+
+    /// The period going on today: started, not marked over, and not past its usual length.
+    /// `left` is the days still expected after today (0 = expected to end today).
+    func ongoing(_ log: CycleLog, now: Date = .now) -> (day: Int, left: Int)? {
+        let cal = TurkeyCalendar.cal
+        let today = cal.startOfDay(for: now)
+        guard let open = log.periods.last(where: { $0.end == nil }) else { return nil }
+        let s = cal.startOfDay(for: open.start)
+        guard s <= today else { return nil }
+        let day = (cal.dateComponents([.day], from: s, to: today).day ?? 0) + 1
+        let length = max(1, Int(averagePeriod.rounded()))
+        guard day <= length else { return nil }
+        return (day, length - day)
+    }
+
+    /// Headline for the home card and widget: the ongoing period's end, else the next start.
+    func headline(_ log: CycleLog, now: Date = .now) -> (title: String, sub: String?)? {
+        let cal = TurkeyCalendar.cal
+        if let now = ongoing(log, now: now) {
+            return ("Regl · \(now.day). gün", now.left == 0 ? "Bugün bitmesi bekleniyor" : "~\(now.left) gün sonra bitmesi bekleniyor")
+        }
+        guard let next = nextStarts.first else { return nil }
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: next).day ?? 0
+        return (days <= 0 ? "Regl bugün bekleniyor" : "Regl ~\(days) gün sonra", nil)
     }
 
     /// Day of the current cycle (1 = first day of the last period).
