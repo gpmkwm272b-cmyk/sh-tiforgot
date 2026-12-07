@@ -487,8 +487,13 @@ struct BoardView: View {
                                         .frame(width: 32, height: 42)
                                 }.buttonStyle(.plain).accessibilityLabel("\(item.title), yapıldı olarak işaretle")
                             } else {
-                                Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(accent.opacity(0.6))
-                                    .frame(width: 32, height: 42).accessibilityLabel("Bugün yapıldı")
+                                // Tapping the tick takes today's "Yapıldı" back.
+                                Button {
+                                    do { try board.uncomplete(item.id) } catch { board.message = error.localizedDescription }
+                                } label: {
+                                    Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(accent.opacity(0.6))
+                                        .frame(width: 32, height: 42)
+                                }.buttonStyle(.plain).accessibilityLabel("\(item.title), bugün yapıldı; geri almak için dokun")
                             }
                             Text(item.kind?.emoji ?? "🔁").font(.title2)
                                 .frame(width: 42, height: 42).background(accent.opacity(0.2), in: RoundedRectangle(cornerRadius: 12))

@@ -77,6 +77,11 @@ final class Board: ObservableObject {
             if let i = items.firstIndex(where: { $0.id == id && !$0.done }) {
                 if var next = items[i].advanced(after: .now) {
                     before = items[i]
+                    // A missed all-day routine done now is done for today: it waits for tomorrow.
+                    let cal = TurkeyCalendar.cal
+                    if next.allDay == true, cal.isDate(next.eventTime, inSameDayAs: .now),
+                       let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: .now)),
+                       let later = next.advanced(after: tomorrow) { next = later }
                     next.doneLog = Array(((items[i].doneLog ?? []) + [Date.now]).suffix(120))
                     items[i] = next
                 }
@@ -112,6 +117,31 @@ final class Board: ObservableObject {
             return nil
         }
         if routine != nil { routineUndo = nil }
+        WidgetCenter.shared.reloadAllTimelines()
+        refresh()
+    }
+
+    /// Takes back today's "Yapıldı" of a routine at any time of the day: the tick goes, and the
+    /// routine is due today again (back on the day card).
+    func uncomplete(_ id: UUID) throws {
+        let cal = TurkeyCalendar.cal
+        let now = Date.now
+        items = try Archive.change { items in
+            guard let i = items.firstIndex(where: { $0.id == id }), var log = items[i].doneLog,
+                  let last = log.last, cal.isDate(last, inSameDayAs: now) else { return nil }
+            log.removeLast()
+            items[i].doneLog = log
+            let days = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: items[i].eventTime)).day ?? 0
+            if days > 0, let back = cal.date(byAdding: .day, value: -days, to: items[i].eventTime) {
+                let delta = back.timeIntervalSince(items[i].eventTime)
+                items[i].start = items[i].start.addingTimeInterval(delta)
+                items[i].meetingAt = items[i].meetingAt?.addingTimeInterval(delta)
+                items[i].alertAt = items[i].alertAt?.addingTimeInterval(delta)
+                items[i].end = items[i].end?.addingTimeInterval(delta)
+            }
+            return nil
+        }
+        if routineUndo?.before.id == id { routineUndo = nil }
         WidgetCenter.shared.reloadAllTimelines()
         refresh()
     }
