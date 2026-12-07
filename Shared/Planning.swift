@@ -608,19 +608,26 @@ struct CycleLog: Codable, Equatable {
         else if e == d { periods[i].end = cal.date(byAdding: .day, value: -1, to: d)! }
     }
 
-    mutating func markBleeding(_ day: Date, now: Date = .now) {
+    /// A period never marked over ends at its usual length once more than 12 days have passed,
+    /// so it does not run on for weeks, swallow next month's bleeding or keep "Regl bitti" up.
+    mutating func closeForgotten(before day: Date = .now) {
         let cal = TurkeyCalendar.cal
         let d = cal.startOfDay(for: day)
-        func dayOf(_ x: Date) -> Date { cal.startOfDay(for: x) }
-        // A period never marked over ends at its usual length once bleeding is logged well past it,
-        // so next month's bleeding starts a new period instead of falling "inside" the old one.
-        let usual = max(1, Int(CyclePrediction(self, now: now).averagePeriod.rounded()))
+        guard periods.contains(where: { $0.end == nil }) else { return }
+        let usual = max(1, Int(CyclePrediction(self, now: day).averagePeriod.rounded()))
         for i in periods.indices where periods[i].end == nil {
-            let s = dayOf(periods[i].start)
+            let s = cal.startOfDay(for: periods[i].start)
             if let limit = cal.date(byAdding: .day, value: 11, to: s), d > limit {
                 periods[i].end = cal.date(byAdding: .day, value: usual - 1, to: s)
             }
         }
+    }
+
+    mutating func markBleeding(_ day: Date, now: Date = .now) {
+        let cal = TurkeyCalendar.cal
+        let d = cal.startOfDay(for: day)
+        func dayOf(_ x: Date) -> Date { cal.startOfDay(for: x) }
+        closeForgotten(before: d)
         // Already inside a period (an ongoing one counts up to today).
         if periods.contains(where: { dayOf($0.start) <= d && d <= dayOf($0.end ?? now) }) { return }
         if let i = periods.firstIndex(where: { $0.end.map { cal.date(byAdding: .day, value: 1, to: dayOf($0))! == d } ?? false }) {

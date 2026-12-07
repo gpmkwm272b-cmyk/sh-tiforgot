@@ -271,16 +271,18 @@ struct CalendarScreen: View {
         guard let monthEnd = days.last else { return [] }
         let blocks = board.studyPlan.blocks.filter { $0.start <= monthEnd && $0.end >= first }
         var pieces: [BandPiece] = []
-        var lanes: [Date: Int] = [:]   // week start → next free lane
-        for b in blocks {
+        // Week start → the days each lane already uses. Topics on different days share the bottom
+        // lane; only overlapping ones go up (there is room for two).
+        var used: [Date: [(lane: Int, from: Date, to: Date)]] = [:]
+        for b in blocks.sorted(by: { $0.start < $1.start }) {
             let covered = days.filter { b.covers($0) }
             let rows = Dictionary(grouping: covered) { StudyPlan.weekStart($0) }
             for (week, rowDays) in rows {
                 guard let s = rowDays.min(), let e = rowDays.max(),
                       let fs = cellFrames[s], let fe = cellFrames[e] else { continue }
-                let lane = lanes[week, default: 0]
-                guard lane < 2 else { continue }
-                lanes[week] = lane + 1
+                let taken = used[week, default: []]
+                guard let lane = (0..<2).first(where: { l in !taken.contains { $0.lane == l && $0.from <= e && s <= $0.to } }) else { continue }
+                used[week, default: []].append((lane, s, e))
                 let height: CGFloat = 15
                 let y = fs.maxY - 3 - CGFloat(lane + 1) * (height + 2)   // first band at the bottom, clear of the day labels
                 pieces.append(BandPiece(id: "\(b.id)-\(week.timeIntervalSince1970)",

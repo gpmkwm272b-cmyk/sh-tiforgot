@@ -256,7 +256,8 @@ struct BoardView: View {
             .task(id: board.items) {
                 while !Task.isCancelled {
                     tick = .now
-                    let next = board.items.flatMap { [$0.start, $0.end, $0.undoUntil].compactMap { $0 } }.filter { $0 > tick }.min()
+                    // Untimed routines join the day card at the chosen start of the day, so wake then too.
+                    let next = board.items.flatMap { [$0.start, $0.end, $0.undoUntil, $0.allDay == true ? $0.allDayStart(board.calendarPrefs) : nil].compactMap { $0 } }.filter { $0 > tick }.min()
                     let delay = min(3600, max(0.1, next?.timeIntervalSince(tick) ?? 3600))
                     do { try await Task.sleep(for: .seconds(delay)) } catch { return }
                     board.load()

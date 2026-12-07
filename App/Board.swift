@@ -129,7 +129,7 @@ final class Board: ObservableObject {
         items = try Archive.change { items in
             guard let i = items.firstIndex(where: { $0.id == id }), var log = items[i].doneLog,
                   let last = log.last, cal.isDate(last, inSameDayAs: now) else { return nil }
-            log.removeLast()
+            log.removeAll { cal.isDate($0, inSameDayAs: now) }   // several times a day: all of today's
             items[i].doneLog = log
             let days = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: items[i].eventTime)).day ?? 0
             if days > 0, let back = cal.date(byAdding: .day, value: -days, to: items[i].eventTime) {

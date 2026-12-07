@@ -140,7 +140,9 @@ enum CycleStore {
     }
     static func read() -> CycleLog {
         guard let url = try? location(), let data = try? Data(contentsOf: url) else { return CycleLog() }
-        return (try? JSONDecoder().decode(CycleLog.self, from: data)) ?? CycleLog()
+        guard var log = try? JSONDecoder().decode(CycleLog.self, from: data) else { return CycleLog() }
+        log.closeForgotten()
+        return log
     }
     static func write(_ log: CycleLog) throws {
         try JSONEncoder().encode(log).write(to: location(), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
