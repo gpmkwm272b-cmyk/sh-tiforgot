@@ -71,6 +71,7 @@ struct BoardView: View {
     @State private var showGames = false
     @State private var showExit = false
     @State private var showGym = false
+    @ObservedObject private var gym = Gym.shared
     @AppStorage("askedOldNag") private var askedOldNag = false
     private var oldNagMessage: String {
         let names = board.oldNaggingRoutines.map(\.title).joined(separator: ", ")
@@ -87,6 +88,7 @@ struct BoardView: View {
             ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
+                    if let state = gym.cardState { gymStrip(state) }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(tick, format: .dateTime.weekday(.wide).day().month(.wide))
                             .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
@@ -469,6 +471,30 @@ struct BoardView: View {
         pendingPhoto = MeetingForm.jpeg(from: raw)
         invitation = parsed
         edit = item
+    }
+
+    /// A running YGWB session at the very top: its timer and the same button as the card.
+    func gymStrip(_ s: GymCard.ContentState) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text((s.sport ? "🏋️ " : "📚 ") + s.title).font(.subheadline.bold()).foregroundStyle(.white).lineLimit(1)
+                Text(s.anchor, style: .timer).font(.system(size: 30, weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(s.resting ? Color.cyan : accent)
+                Text(s.detail).font(.caption).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Button {
+                Task { await gym.perform(s.resting ? "work" : "cooldown") }
+            } label: {
+                Text(s.resting ? "BAŞLA" : "COOL\nDOWN").font(.caption.weight(.black)).multilineTextAlignment(.center)
+                    .foregroundStyle(.black).frame(width: 70, height: 70)
+                    .background(s.resting ? Color.cyan : accent, in: Circle())
+            }.buttonStyle(.plain)
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.black.opacity(0.9), in: RoundedRectangle(cornerRadius: 20))
+        .contentShape(Rectangle())
+        .onTapGesture { showGym = true }
     }
 
     func undo(_ id: UUID) {

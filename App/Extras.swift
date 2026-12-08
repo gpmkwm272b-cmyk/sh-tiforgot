@@ -4071,6 +4071,8 @@ final class Gym: ObservableObject {
         var round = 1
         var alarms: [UUID] = []
         var setsDone: Int? = nil
+        /// Its card made it to Notification Center (so a missing card means it was swiped away).
+        var carded: Bool? = nil
     }
 
     @Published private(set) var session: Session? {
@@ -4104,18 +4106,31 @@ final class Gym: ObservableObject {
         let now = Date()
         session = Session(sport: false, phaseStart: now, workEnd: now.addingTimeInterval(Double(work * 60)), work: work, rest: rest)
         await syncCard()   // the card first; the alarm may take a moment
-        await ring(at: session!.workEnd!, title: "📚 Çalışma bitti", body: "Mola için COOLDOWN’a bas. Basmazsan sayaç devam eder.", then: nil)
+        if let end = session?.workEnd {
+            await ring(at: end, title: "📚 Çalışma bitti", body: "Mola için COOLDOWN’a bas. Basmazsan sayaç devam eder.", then: nil)
+        }
         await syncCard()
     }
 
+    private var queue: Task<Void, Never>?
+
+    /// Card and alarm buttons run one after another: a tap while the previous one is still
+    /// scheduling its alarm waits instead of interleaving with it (that could leave the session
+    /// half-changed and the button seemingly dead).
     func perform(_ action: String) async {
-        reconcile()
-        switch action {
-        case "cooldown": await cooldown()
-        case "work": await work()
-        case "finish": await finish()
-        default: break
+        let previous = queue
+        let task = Task { @MainActor in
+            await previous?.value
+            reconcile()
+            switch action {
+            case "cooldown": await cooldown()
+            case "work": await work()
+            case "finish": await finish()
+            default: break
+            }
         }
+        queue = task
+        await task.value
     }
 
     /// Starts the rest. In sport it also counts the set as done.
@@ -4235,38 +4250,69 @@ final class Gym: ObservableObject {
 
     // MARK: Card and alarms
 
-    private func syncCard() async {
-        guard let s = session else {
-            for card in Activity<GymCard>.activities { await card.end(nil, dismissalPolicy: .immediate) }
-            return
-        }
-        let state: GymCard.ContentState
+    /// What the card (and the home screen strip) shows for the running session.
+    var cardState: GymCard.ContentState? {
+        guard let s = session else { return nil }
         if s.sport {
             let ex = current
             let title = ex.map { "\($0.name) · Set \(s.set)/\($0.sets)" } ?? "Set \(s.set)"
             let nextName = s.exercises.indices.contains(s.index + 1) ? "Sonra: " + s.exercises[s.index + 1].name : "Son hareket"
             let detail = s.resting ? "Mola · \(nextName)" : (ex.map { [$0.reps.isEmpty ? nil : $0.reps + " tekrar", nextName].compactMap { $0 }.joined(separator: " · ") } ?? "Set bitince COOLDOWN")
-            state = .init(title: title, detail: detail, resting: s.resting, anchor: s.resting ? (s.restEnd ?? .now) : s.phaseStart, sport: true)
-        } else {
-            let over = !s.resting && (s.workEnd ?? .distantFuture) < .now
-            state = .init(title: s.resting ? "Mola · \(s.round). tur bitti" : "Ders · \(s.round). tur",
-                          detail: s.resting ? "\(s.rest) dk dinlen" : (over ? "Süre doldu, fazla çalışıyorsun 🔥" : "\(s.work) dk çalış · \(s.rest) dk mola"),
-                          resting: s.resting, anchor: s.resting ? (s.restEnd ?? .now) : (s.workEnd ?? .now), sport: false)
+            return .init(title: title, detail: detail, resting: s.resting, anchor: s.resting ? (s.restEnd ?? .now) : s.phaseStart, sport: true)
         }
-        // One YGWB card only: update it and close any left over from an earlier session.
+        let over = !s.resting && (s.workEnd ?? .distantFuture) < .now
+        return .init(title: s.resting ? "Mola · \(s.round). tur bitti" : "Ders · \(s.round). tur",
+                     detail: s.resting ? "\(s.rest) dk dinlen" : (over ? "Süre doldu, fazla çalışıyorsun 🔥" : "\(s.work) dk çalış · \(s.rest) dk mola"),
+                     resting: s.resting, anchor: s.resting ? (s.restEnd ?? .now) : (s.workEnd ?? .now), sport: false)
+    }
+
+    /// The YGWB card sits above the day card in Notification Center.
+    static let relevance: Double = 100
+
+    private func syncCard() async {
+        guard let s = session, let state = cardState else {
+            for card in Activity<GymCard>.activities { await card.end(nil, dismissalPolicy: .immediate) }
+            return
+        }
+        let content = ActivityContent(state: state, staleDate: nil, relevanceScore: Self.relevance)
+        // One YGWB card only: this session's live card. Anything else is left over and closed.
         let cards = Activity<GymCard>.activities
-        for extra in cards.dropFirst() { await extra.end(nil, dismissalPolicy: .immediate) }
-        if let card = cards.first, card.activityState == .active || card.activityState == .stale {
-            await card.update(ActivityContent(state: state, staleDate: nil))
-        } else if ActivityAuthorizationInfo().areActivitiesEnabled {
-            if let card = cards.first { await card.end(nil, dismissalPolicy: .immediate) }
-            _ = try? Activity.request(attributes: GymCard(started: s.started), content: ActivityContent(state: state, staleDate: nil), pushType: nil)
+        let mine = cards.first { abs($0.attributes.started.timeIntervalSince(s.started)) < 1 && ($0.activityState == .active || $0.activityState == .stale) }
+        for other in cards where other.id != mine?.id { await other.end(nil, dismissalPolicy: .immediate) }
+        if let card = mine {
+            if card.content.state != state || card.content.relevanceScore != Self.relevance { await card.update(content) }
+            watch(card)
+        } else if s.carded == true {
+            // This session's card was swiped away in Notification Center: that ends the session
+            // (no more alarms, no jumping on to the cooldown).
+            await finish()
+        } else if ActivityAuthorizationInfo().areActivitiesEnabled,
+                  let card = try? Activity.request(attributes: GymCard(started: s.started), content: content, pushType: nil) {
+            session?.carded = true
+            watch(card)
         }
+    }
+
+    private var watcher: (id: String, task: Task<Void, Never>)?
+
+    /// Notices the card being swiped away while the app is still alive, and stops the session.
+    private func watch(_ card: Activity<GymCard>) {
+        guard watcher?.id != card.id else { return }
+        watcher?.task.cancel()
+        let started = card.attributes.started
+        watcher = (card.id, Task { [weak self] in
+            for await state in card.activityStateUpdates where state == .dismissed {
+                guard let self, let now = self.session, abs(now.started.timeIntervalSince(started)) < 1 else { return }
+                await self.finish()
+                return
+            }
+        })
     }
 
     /// A real alarm (rings in silent mode too) on iOS 26; otherwise, or for vibration only, a notification.
     private func ring(at date: Date, title: String, body: String, then action: String?) async {
-        guard date > .now else { return }
+        // A session ended meanwhile (finished, or its card swiped away) gets no alarm.
+        guard date > .now, session != nil else { return }
         #if canImport(AlarmKit)
         if #available(iOS 26.0, *), sound != .vibrate {
             let manager = AlarmManager.shared

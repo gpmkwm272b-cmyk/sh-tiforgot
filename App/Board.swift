@@ -297,7 +297,7 @@ final class Board: ObservableObject {
         let state = TaskCard.ContentState(title: pinned.count == 1 ? first.title : "Bugün \(pinned.count) iş", start: first.eventTime,
                                           allDay: first.allDay, rows: Array(rows), more: max(0, pinned.count - rows.count))
         if let dayCard {
-            if dayCard.content.state != state { await dayCard.update(ActivityContent(state: state, staleDate: nil)) }
+            if dayCard.content.state != state { await dayCard.update(ActivityContent(state: state, staleDate: nil, relevanceScore: 10)) }
             return
         }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
@@ -308,7 +308,7 @@ final class Board: ObservableObject {
         // from a notification or a card button in the background, wait: becoming active syncs again.
         guard UIApplication.shared.applicationState == .active else { return }
         do {
-            _ = try Activity.request(attributes: TaskCard(id: TaskCard.dayCardID), content: ActivityContent(state: state, staleDate: nil), pushType: nil)
+            _ = try Activity.request(attributes: TaskCard(id: TaskCard.dayCardID), content: ActivityContent(state: state, staleDate: nil, relevanceScore: 10), pushType: nil)
             cardProblem = nil
         } catch {
             if case .visibility? = error as? ActivityAuthorizationError { return }   // not in front: retried on activation
