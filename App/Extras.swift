@@ -3423,6 +3423,10 @@ struct CycleCard: View {
                 }
             }
             Spacer()
+            if log.healthSync == true && !log.forPartner {
+                Image(systemName: "heart.fill").font(.caption.bold()).foregroundStyle(.pink)
+                    .accessibilityLabel("Apple Sağlık ile eşitleniyor")
+            }
             Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
@@ -3493,6 +3497,7 @@ struct CycleScreen: View {
                     Text("🧛 Partnerim").tag(true)
                 }.pickerStyle(.segmented).listRowBackground(Color.clear)
             }
+            healthSection
             Section {
                 if log.predictsPeriods, let next = p.nextStarts.first {
                     let from = cal.date(byAdding: .day, value: -p.window, to: next)!
@@ -3592,18 +3597,6 @@ struct CycleScreen: View {
                 }
             } header: { Text("Durum") } footer: {
                 Text("Hamilelik ve emzirmede regl tahmini durur. Hormonal doğum kontrolünde doğurganlık gösterilmez. Durum seçiliyken uyarılar kapalıdır.")
-            }
-
-            if HealthSync.available && !log.forPartner {
-                Section {
-                    Toggle(isOn: Binding(get: { log.healthSync ?? false }, set: { on in Task { await setHealth(on) } })) {
-                        Label("Apple Sağlık ile eşitle", systemImage: "heart.fill")
-                    }.tint(.pink).disabled(syncing)
-                    if syncing { ProgressView() }
-                    if let healthNote { Text(healthNote).font(.footnote).foregroundStyle(.secondary) }
-                } header: { Text("Apple Sağlık") } footer: {
-                    Text("Sağlık’taki eski regl ve belirti kayıtların buraya gelir, buradaki kayıtların Sağlık’a yazılır. Veriler telefonundan çıkmaz.")
-                }
             }
 
             if p.cycleCount > 0 {
@@ -3709,6 +3702,28 @@ struct CycleScreen: View {
 
     private func legend(_ color: Color, _ text: String) -> some View {
         HStack(spacing: 3) { Circle().fill(color).frame(width: 9, height: 9); Text(text) }
+    }
+
+    /// Apple Health (HealthKit) near the top of the screen, always shown, so it is clear what is
+    /// shared with Health and from where it is turned on or off.
+    @ViewBuilder private var healthSection: some View {
+        Section {
+            HealthKitBadge(on: log.healthSync == true && !log.forPartner)
+            if !HealthSync.available {
+                Text("Apple Sağlık bu cihazda kullanılamıyor.").font(.footnote).foregroundStyle(.secondary)
+            } else if log.forPartner {
+                Text("Partnerinin döngüsü senin Apple Sağlık kayıtlarına yazılmaz; eşitleme yalnızca “Kendim” seçiliyken açılabilir.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Toggle(isOn: Binding(get: { log.healthSync ?? false }, set: { on in Task { await setHealth(on) } })) {
+                    Label("Apple Sağlık ile eşitle", systemImage: "heart.fill")
+                }.tint(.pink).disabled(syncing)
+                if syncing { ProgressView() }
+                if let healthNote { Text(healthNote).font(.footnote).foregroundStyle(.secondary) }
+            }
+        } header: { Text("Apple Sağlık (HealthKit)") } footer: {
+            Text("Açıkken Sağlık’taki regl, lekelenme ve belirti kayıtların buraya gelir; burada girdiklerin Sağlık’a yazılır. Veriler telefonundan çıkmaz, reklam ya da başka bir amaçla kullanılmaz.")
+        }
     }
 
     /// Days still to come of a period that is going on, up to the average length.
@@ -3876,6 +3891,25 @@ struct PeriodEditor: View {
     }
 }
 
+/// The Apple Health mark used wherever the app works with HealthKit.
+struct HealthKitBadge: View {
+    var on: Bool
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "heart.fill").font(.system(size: 18, weight: .bold)).foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(LinearGradient(colors: [Color(red: 1, green: 0.37, blue: 0.47), Color(red: 0.98, green: 0.18, blue: 0.33)],
+                                           startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 8))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Apple Sağlık ile çalışır").font(.subheadline.bold())
+                Text(on ? "Eşitleme açık · regl ve belirti kayıtları" : "Regl ve belirti kayıtlarını Sağlık ile eşitleyebilir")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct CycleSettings: View {
     @EnvironmentObject private var board: Board
     @State private var log = CycleStore.read()
@@ -3884,6 +3918,7 @@ struct CycleSettings: View {
             Toggle(isOn: Binding(get: { log.enabled }, set: { log.enabled = $0; save() })) {
                 Label("Regl takibi", systemImage: "drop.fill")
             }.tint(.pink)
+            HealthKitBadge(on: log.healthSync == true && !log.forPartner)
             if log.enabled {
                 Picker("Kimin için", selection: Binding(get: { log.forPartner }, set: { partner in
                     log.forPartner = partner
@@ -3905,7 +3940,7 @@ struct CycleSettings: View {
         } header: { Text("Regl takibi") } footer: {
             Text(log.forPartner
                  ? "Beyler, bu sizin için de 😉 Partnerinin döngüsünü gir; çikolata ve çiçek alma zamanını, sabır gerektiren günleri ve romantik havanın yüksek olabileceği dönemi söyleyeyim."
-                 : "Regl tarihlerini gir; sonrakileri, doğurgan günleri ve olası aralığı tahmin edeyim. Erkekler de kullanabilir: “Partnerim” seç, çikolata zamanını hatırlatayım 🍫💐 Veriler yalnızca bu telefonda durur.")
+                 : "Regl tarihlerini gir; sonrakileri, doğurgan günleri ve olası aralığı tahmin edeyim. Erkekler de kullanabilir: “Partnerim” seç, çikolata zamanını hatırlatayım 🍫💐 Döngü ekranının üstünden Apple Sağlık ile eşitleyebilirsin. Veriler yalnızca bu telefonda durur.")
         }
     }
     private func save() { try? CycleStore.write(log); board.cycleChanged() }
