@@ -5,9 +5,9 @@
 <key>NSHealthShareUsageDescription</key><string>Apple Sağlık’taki regl, lekelenme ve belirti kayıtlarını döngü takibine almak için.</string>
 <key>NSHealthUpdateUsageDescription</key><string>Döngü takibinde girdiğin regl, lekelenme ve belirti kayıtlarını Apple Sağlık’a yazmak için.</string>
 <key>NSCameraUsageDescription</key><string>Park yerinin ya da toplantı davetinin fotoğrafını çekmek için.</string>
-<key>NSLocationWhenInUseUsageDescription</key><string>Bir yere varınca ya da oradan ayrılınca hatırlatmak için.</string>
+<key>NSLocationWhenInUseUsageDescription</key><string>Bir yere varınca ya da oradan ayrılınca hatırlatmak, evden çıkarken “Ceplerini yokla” diye sormak ve arabayı park ettiğin yeri kaydetmek için.</string>
 <key>NSCalendarsFullAccessUsageDescription</key><string>iPhone takvimindeki etkinlikleri bu takvimde göstermek için.</string>
-<key>NSAlarmKitUsageDescription</key><string>Seni istediğin saatte uyandırmak için alarm kurar.</string>
+<key>NSAlarmKitUsageDescription</key><string>Uyandırma alarmını ve YGWB spor/ders sayacında mola ya da çalışma süresi bitince çalan alarmı kurmak için.</string>
 <key>CFBundleDevelopmentRegion</key><string>tr</string>
 <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
 <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>

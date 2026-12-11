@@ -352,7 +352,7 @@ extension AlertPlan {
                 guard preferences.backupReminder != false else { return [] }
                 let content = UNMutableNotificationContent()
                 content.title = "💾 Haftalık yedek"
-                content.body = "Kayıtların sadece bu telefonda. Ayarlar’dan bir yedek alıp iCloud Drive’a koy."
+                content.body = "Kayıtların sadece bu telefonda. Ayarlar’dan bir yedek alıp Dosyalar’da sakla."
                 content.interruptionLevel = .passive
                 content.userInfo = ["backup": true]
                 var when = DateComponents(hour: 20, minute: 0, weekday: 1)
@@ -368,7 +368,8 @@ extension AlertPlan {
                 for offset in 0...2 {
                     let day = cal.date(byAdding: .day, value: offset, to: cal.startOfDay(for: now))!
                     guard let at = cal.date(bySettingHour: 8, minute: 30, second: 0, of: day), at > now else { continue }
-                    let topics = plan.blocks(on: day).map(\.topic)
+                    // "Farma · 50 sayfa" when the topic has a page target.
+                    let topics = plan.blocks(on: day).map { b in b.topic + (b.target(on: day, today: now).map { " · \($0) sayfa" } ?? "") }
                     guard !topics.isEmpty else { continue }
                     let content = UNMutableNotificationContent()
                     content.title = "📚 Bugün: " + topics.joined(separator: " · ")

@@ -973,6 +973,47 @@ struct StudyBlock: Codable, Equatable, Identifiable {
     var minutes: Int?
     /// A chosen colour (index into the palette); without one the topic picks its own.
     var color: Int?
+    /// Pages for the whole topic, spread over its days; what is left is spread again each day.
+    var pages: Int?
+    /// Or a fixed number of pages for every day of the topic.
+    var dailyPages: Int?
+    /// Pages read, per day ("2027-01-05" → 40).
+    var pagesRead: [String: Int]?
+
+    static func dayKey(_ date: Date) -> String {
+        let c = TurkeyCalendar.cal.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+    var dayCount: Int { (TurkeyCalendar.cal.dateComponents([.day], from: start, to: end).day ?? 0) + 1 }
+    var hasPages: Bool { (pages ?? 0) > 0 || (dailyPages ?? 0) > 0 }
+    /// The whole goal: the total, or the daily amount on every day.
+    var pageGoal: Int? {
+        if let pages, pages > 0 { return pages }
+        if let dailyPages, dailyPages > 0 { return dailyPages * dayCount }
+        return nil
+    }
+    var readTotal: Int { (pagesRead ?? [:]).values.reduce(0, +) }
+    func read(on day: Date) -> Int { pagesRead?[Self.dayKey(day)] ?? 0 }
+    mutating func addRead(_ count: Int, on day: Date) {
+        let key = Self.dayKey(day)
+        let value = max(0, read(on: day) + count)
+        var all = pagesRead ?? [:]
+        all[key] = value == 0 ? nil : value
+        pagesRead = all.isEmpty ? nil : all
+    }
+    /// Pages to read on a day (today or later): the fixed daily amount, or what is still left of
+    /// the total spread evenly over the days left, so a short day makes the next ones a bit longer.
+    func target(on day: Date, today: Date = .now) -> Int? {
+        let cal = TurkeyCalendar.cal
+        let d = cal.startOfDay(for: day)
+        guard covers(d) else { return nil }
+        if let dailyPages, dailyPages > 0 { return dailyPages }
+        guard let pages, pages > 0, d >= cal.startOfDay(for: today) else { return nil }
+        let key = Self.dayKey(d)
+        let readBefore = (pagesRead ?? [:]).filter { $0.key < key }.values.reduce(0, +)
+        let daysLeft = (cal.dateComponents([.day], from: d, to: end).day ?? 0) + 1
+        return Int((Double(max(0, pages - readBefore)) / Double(max(1, daysLeft))).rounded(.up))
+    }
 
     /// Same topic, same colour: taken from the topic's name unless one was chosen.
     var colorIndex: Int {
@@ -1124,8 +1165,17 @@ enum StudyText {
                     let prevEnd = i > 0 ? found[i - 1].range.location + found[i - 1].range.length : 0
                     topic = (line as NSString).substring(with: NSRange(location: prevEnd, length: max(0, f.range.location - prevEnd))).trimmingCharacters(in: trim)
                 }
+                // "farma 250 sayfa" / "farma 250 s": the pages go to the topic's total, not its name.
+                var pageCount: Int?
+                if let re = try? NSRegularExpression(pattern: #"(\d{1,5})\s*(?:sayfa|sf|s\.?)(?=\s|$)"#, options: .caseInsensitive),
+                   let m = re.firstMatch(in: topic, range: NSRange(location: 0, length: (topic as NSString).length)) {
+                    pageCount = Int((topic as NSString).substring(with: m.range(at: 1)))
+                    topic = (topic as NSString).replacingCharacters(in: m.range, with: "").trimmingCharacters(in: trim)
+                }
                 guard !topic.isEmpty else { continue }
-                out.append(StudyBlock(start: f.start, end: f.end, topic: topic))
+                var block = StudyBlock(start: f.start, end: f.end, topic: topic)
+                block.pages = pageCount
+                out.append(block)
             }
         }
         return out

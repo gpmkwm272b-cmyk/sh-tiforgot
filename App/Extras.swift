@@ -391,7 +391,7 @@ struct SettingsSheet: View {
                     Toggle("Pazar akşamı yedek hatırlat", isOn: Binding(get: { board.calendarPrefs.backupReminder != false },
                                                                        set: { on in board.changeCalendar { $0.backupReminder = on ? nil : false } }))
                 } header: { Text("Yedekleme") } footer: {
-                    Text("Görevlerin, rutinlerin, listelerin, deadline’ların, yıllık günlerin ve regl kayıtların tek bir dosyaya kaydedilir. Dosyayı kimseyle paylaşma. Dosyayı iCloud Drive’a koyarsan uygulamayı silsen bile geri yükleyebilirsin. Geri yükleme mevcut kayıtları silmez, eksikleri ekler.")
+                    Text("Görevlerin, rutinlerin, listelerin, deadline’ların, yıllık günlerin ve regl kayıtların tek bir dosyaya kaydedilir. Dosyayı kimseyle paylaşma. Dosyayı telefonun dışında bir yerde saklarsan uygulamayı silsen bile geri yükleyebilirsin. Geri yükleme mevcut kayıtları silmez, eksikleri ekler.")
                 }
                 if let note { Text(note).font(.footnote) }
                 CycleSettings()
@@ -849,7 +849,7 @@ enum Tour {
         TourPage(icon: "pin.fill", title: "Hep gözünün önünde",
                  text: "Bir görevi bildirim merkezine sabitle. Kontrol Merkezi’ne düğme ekle ya da Siri’ye “Sh.t I Forgot görev ekle” de."),
         TourPage(icon: "externaldrive.fill", title: "Kayıtların sende",
-                 text: "Her şey sadece bu telefonda durur. Ayarlar’dan yedek alıp iCloud Drive’a koyabilirsin.")
+                 text: "Her şey sadece bu telefonda durur. Ayarlar’dan yedek alabilirsin.")
     ]
 }
 
@@ -3896,12 +3896,11 @@ struct HealthKitBadge: View {
     var on: Bool
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "heart.fill").font(.system(size: 18, weight: .bold)).foregroundStyle(.white)
+            // A plain heart symbol: Apple's guidelines don't allow imitating the Health app icon.
+            Image(systemName: "heart.text.square").font(.system(size: 26)).foregroundStyle(.pink)
                 .frame(width: 34, height: 34)
-                .background(LinearGradient(colors: [Color(red: 1, green: 0.37, blue: 0.47), Color(red: 0.98, green: 0.18, blue: 0.33)],
-                                           startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 2) {
-                Text("Apple Sağlık ile çalışır").font(.subheadline.bold())
+                Text("Apple Sağlık ile eşitlenir").font(.subheadline.bold())
                 Text(on ? "Eşitleme açık · regl ve belirti kayıtları" : "Regl ve belirti kayıtlarını Sağlık ile eşitleyebilir")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -4707,6 +4706,8 @@ struct StudyScreen: View {
     @State private var newStart = TurkeyCalendar.cal.startOfDay(for: .now)
     @State private var newEnd = TurkeyCalendar.cal.startOfDay(for: .now)
     @State private var oneDay = true
+    @State private var newPages = ""
+    @State private var newDaily = false
     @FocusState private var topicFocused: Bool
     private let cal = TurkeyCalendar.cal
 
@@ -4777,6 +4778,15 @@ struct StudyScreen: View {
             if !oneDay {
                 DatePicker("Bitiş", selection: $newEnd, in: newStart..., displayedComponents: .date)
             }
+            HStack {
+                TextField("Sayfa (isteğe bağlı)", text: $newPages).keyboardType(.numberPad)
+                if !oneDay {
+                    Picker("Sayfa", selection: $newDaily) {
+                        Text("Toplam").tag(false)
+                        Text("Günlük").tag(true)
+                    }.pickerStyle(.segmented).frame(width: 150)
+                }
+            }
             Button(action: addNew) {
                 Label("Ekle", systemImage: "plus").font(.headline).foregroundStyle(.black)
                     .frame(maxWidth: .infinity).padding(.vertical, 4)
@@ -4801,9 +4811,14 @@ struct StudyScreen: View {
         let topic = newTopic.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !topic.isEmpty else { return }
         var plan = board.studyPlan
-        plan.set(StudyBlock(start: newStart, end: oneDay ? newStart : max(newStart, newEnd), topic: topic))
+        var block = StudyBlock(start: newStart, end: oneDay ? newStart : max(newStart, newEnd), topic: topic)
+        if let count = Int(newPages.trimmingCharacters(in: .whitespaces)), count > 0 {
+            if newDaily && !oneDay { block.dailyPages = count } else { block.pages = count }
+        }
+        plan.set(block)
         board.saveStudy(plan)
         newTopic = ""
+        newPages = ""
         topicFocused = false
         // The next topic usually starts the day after this one ends.
         let next = cal.date(byAdding: .day, value: 1, to: oneDay ? newStart : max(newStart, newEnd))!
@@ -4843,6 +4858,7 @@ struct StudyScreen: View {
                     if !block.items.isEmpty {
                         ProgressView(value: block.progress).tint(StudyColor.of(block))
                     }
+                    if let goal = block.target(on: .now) { pageRow(block, goal: goal) }
                 }
                 .padding(12)
                 .background(StudyColor.of(block).opacity(0.18), in: RoundedRectangle(cornerRadius: 14))
@@ -4859,6 +4875,37 @@ struct StudyScreen: View {
         }
     }
 
+    /// Today's pages: the target, what is read, and quick buttons to log more.
+    private func pageRow(_ block: StudyBlock, goal: Int) -> some View {
+        let read = block.read(on: .now)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(read >= goal && goal > 0 ? "Bugünkü \(goal) sayfa tamam 🎉" : "Bugün \(goal) sayfa · \(read) okundu")
+                    .font(.subheadline.bold())
+                Spacer()
+                if let total = block.pageGoal {
+                    Text("\(block.readTotal)/\(total)").font(.caption.bold().monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
+            ProgressView(value: goal > 0 ? min(1, Double(read) / Double(goal)) : 1).tint(StudyColor.of(block))
+            HStack(spacing: 8) {
+                ForEach([5, 10, 25], id: \.self) { n in
+                    Button("+\(n)") { logPages(n, in: block) }.buttonStyle(.bordered).tint(StudyColor.of(block))
+                }
+                Spacer()
+                Button("−5") { logPages(-5, in: block) }.buttonStyle(.bordered).tint(.secondary).disabled(read == 0)
+            }.font(.subheadline.bold())
+        }
+    }
+
+    private func logPages(_ n: Int, in block: StudyBlock) {
+        var plan = board.studyPlan
+        guard var b = plan.blocks.first(where: { $0.id == block.id }) else { return }
+        b.addRead(n, on: .now)
+        plan.set(b)
+        board.saveStudy(plan)
+    }
+
     private func blockRow(_ b: StudyBlock) -> some View {
         Button { editing = b } label: {
             HStack(alignment: .center) {
@@ -4866,7 +4913,10 @@ struct StudyScreen: View {
                 Text(span(b)).font(.caption.bold().monospacedDigit()).foregroundStyle(Color.secondary).frame(width: 88, alignment: .leading)
                 Text(b.topic).font(.headline).foregroundStyle(Color.primary).lineLimit(2)
                 Spacer()
-                if !b.items.isEmpty {
+                if let goal = b.pageGoal {
+                    Text(b.dailyPages != nil ? "günde \(b.dailyPages!) sf" : "\(b.readTotal)/\(goal) sf")
+                        .font(.caption.bold().monospacedDigit()).foregroundStyle(Color.secondary)
+                } else if !b.items.isEmpty {
                     Text("\(b.items.filter(\.done).count)/\(b.items.count)").font(.caption.bold().monospacedDigit()).foregroundStyle(Color.secondary)
                 }
             }
@@ -4902,7 +4952,14 @@ struct StudyBlockEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var block: StudyBlock
     @State private var newItem = ""
-    init(block: StudyBlock) { _block = State(initialValue: block) }
+    /// 0 = no pages, 1 = total for the topic, 2 = the same every day.
+    @State private var pageMode: Int
+    @State private var pageText: String
+    init(block: StudyBlock) {
+        _block = State(initialValue: block)
+        _pageMode = State(initialValue: (block.dailyPages ?? 0) > 0 ? 2 : ((block.pages ?? 0) > 0 ? 1 : 0))
+        _pageText = State(initialValue: (block.dailyPages ?? block.pages).map(String.init) ?? "")
+    }
 
     var body: some View {
         NavigationStack {
@@ -4934,6 +4991,22 @@ struct StudyBlockEditor: View {
                         DatePicker("Bitiş", selection: $block.end, in: block.start..., displayedComponents: .date)
                     }
                 } header: { Text("Ne zaman") }
+                Section {
+                    Picker("Sayfa hedefi", selection: $pageMode) {
+                        Text("Yok").tag(0)
+                        Text("Toplam").tag(1)
+                        Text("Günlük").tag(2)
+                    }.pickerStyle(.segmented)
+                    if pageMode != 0 {
+                        TextField(pageMode == 1 ? "Konunun toplam sayfası" : "Günde kaç sayfa", text: $pageText).keyboardType(.numberPad)
+                    }
+                    if block.readTotal > 0 {
+                        LabeledContent("Okunan", value: "\(block.readTotal) sayfa")
+                        Button("Okunanları sıfırla", role: .destructive) { block.pagesRead = nil }
+                    }
+                } header: { Text("Sayfa") } footer: {
+                    Text(pageMode == 1 ? "Toplam sayfa günlere bölünür; bir gün az okursan kalanı sonraki günlere dağılır." : "Bugün bölümünde okuduğun sayfaları +5, +10, +25 ile işaretlersin.")
+                }
                 Section {
                     ForEach($block.items) { $item in
                         HStack {
@@ -4971,6 +5044,9 @@ struct StudyBlockEditor: View {
                         add()
                         block.topic = block.topic.trimmingCharacters(in: .whitespacesAndNewlines)
                         block.items.removeAll { $0.title.trimmingCharacters(in: .whitespaces).isEmpty }
+                        let count = Int(pageText.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
+                        block.pages = pageMode == 1 ? count : nil
+                        block.dailyPages = pageMode == 2 ? count : nil
                         var plan = board.studyPlan
                         plan.set(block)
                         board.saveStudy(plan)

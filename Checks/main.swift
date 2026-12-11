@@ -337,3 +337,19 @@ precondition(stale.periods[0].end == nil, "day 10 still open")
 stale.closeForgotten(before: TurkeyCalendar.date(2027, 1, 20))
 precondition(stale.periods[0].end == TurkeyCalendar.date(2027, 1, 5), "closed at the usual 5 days")
 print("Unutulan açık regl kapanışı doğrulandı.")
+
+// Study pages: a total is spread over the days left; a short day moves the rest on; a daily target stays fixed.
+var farma = StudyBlock(start: TurkeyCalendar.date(2027, 1, 1), end: TurkeyCalendar.date(2027, 1, 5), topic: "Farma")
+farma.pages = 250
+let jan1 = TurkeyCalendar.date(2027, 1, 1), jan2 = TurkeyCalendar.date(2027, 1, 2)
+precondition(farma.target(on: jan1, today: jan1) == 50)
+farma.addRead(30, on: jan1)
+precondition(farma.target(on: jan2, today: jan2) == 55, "220 left over 4 days")
+precondition(farma.readTotal == 30 && farma.read(on: jan1) == 30)
+farma.addRead(-40, on: jan1)
+precondition(farma.pagesRead == nil, "never below zero")
+var daily = farma; daily.pages = nil; daily.dailyPages = 40
+precondition(daily.target(on: jan2, today: jan1) == 40 && daily.pageGoal == 200)
+let paged = StudyText.parse("1-5 ocak farma 250 sayfa", now: TurkeyCalendar.date(2026, 12, 20))
+precondition(paged.first?.topic == "farma" && paged.first?.pages == 250, "pages read from text")
+print("Çalışma programı sayfa hedefleri doğrulandı.")
