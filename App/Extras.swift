@@ -4162,6 +4162,10 @@ final class Gym: ObservableObject {
             case "finish": await finish()
             default: break
             }
+            // Always redraw the card. When the rest had already run out (its alarm was stopped,
+            // or BAŞLA was tapped late), reconcile() has ended it and work() has nothing left to
+            // do; without this the card stayed on "Mola · BAŞLA" and every tap did nothing.
+            await syncCard()
         }
         queue = task
         await task.value
