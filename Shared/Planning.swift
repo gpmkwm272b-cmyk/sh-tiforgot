@@ -881,7 +881,7 @@ struct ExitCheck: Codable, Equatable {
     }
 }
 
-// MARK: - YGWB (You Gotta Work B.tch): workout and study timers
+// MARK: - YGWB: workout and study timers
 
 struct Exercise: Codable, Equatable, Identifiable {
     var id = UUID()

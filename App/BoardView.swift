@@ -68,7 +68,6 @@ struct BoardView: View {
     @State private var newNote: NoteList?
     @State private var newDeadline: Deadline?
     @State private var showTour = false
-    @State private var showGames = false
     @State private var showExit = false
     @State private var showGym = false
     @ObservedObject private var gym = Gym.shared
@@ -202,7 +201,6 @@ struct BoardView: View {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in park = ParkStore.read() }
             .sheet(item: $newNote) { NoteEditor(note: $0) }
             .sheet(item: $newDeadline) { DeadlineEditor(deadline: $0) }
-            .sheet(isPresented: $showGames) { GamesHub().environmentObject(board) }
             .sheet(isPresented: $showExit) { ExitSheet().environmentObject(board) }
             .sheet(isPresented: $showGym) { GymSheet().environmentObject(board) }
             .onChange(of: board.openGym, initial: true) { _, open in if open { showGym = true; board.openGym = false } }
@@ -421,7 +419,6 @@ struct BoardView: View {
             toolButton("Uyandır", "alarm.fill") { showWake = true }
             toolButton("Cepler", "key.fill") { showExit = true }
             toolButton("Park", "car.fill") { showPark = true }
-            toolButton("Oyunlar", "gamecontroller.fill") { showGames = true }
         }
     }
 

@@ -834,10 +834,8 @@ enum Tour {
         TourPage(icon: "car.badge.gearshape", title: "Otomatik park kaydı",
                  text: "Arabanın Bluetooth’u ya da CarPlay’i kopunca yerini kendim kaydedebilirim. Bir kez kurman yeter:",
                  example: "Kestirmeler uygulaması → Otomasyon → +\n“Bluetooth” (ya da CarPlay) → arabanı seç\n“Bağlantı kesilince” → Hemen çalıştır\nEylem: “Park yerini kaydet”"),
-        TourPage(icon: "dumbbell.fill", title: "YGWB: You Gotta Work B.tch",
+        TourPage(icon: "dumbbell.fill", title: "YGWB: spor ve ders sayacı",
                  text: "Spor ya da ders sayacı. Programını yapıştır, setleri ayırırım. COOLDOWN’a basınca mola başlar, bitince alarm çalar. Kart bildirim merkezinde durur."),
-        TourPage(icon: "gamecontroller.fill", title: "Hafıza oyunları",
-                 text: "Kasa Koşusu, sırayı hatırla, eşini bul ve bilgi yarışması. Kasa Koşusu’nda kelimeleri ezberle, engelleri aş, kapıda sırayla gir. Yarışmada senin doğum günlerini de sorarım."),
         TourPage(icon: "drop.fill", title: "Regl takibi",
                  text: "Ayarlar’dan aç. Takvimde güne dokunup kanama ve belirti gir; reglini, PMS dönemini ve doğurgan günleri tahmin ederim, tekrarlayan belirtilerini öğrenirim. Apple Sağlık ile eşitlenir. Erkekler “Partnerim” seçsin, çikolata zamanını hatırlatayım 🍫"),
         TourPage(icon: "book.closed.fill", title: "Çalışma programı",
@@ -2015,7 +2013,7 @@ enum VaultTheme {
         Look(name: "Banka girişi", top: Color(red: 0.92, green: 0.88, blue: 0.78), bottom: Color(red: 0.98, green: 0.95, blue: 0.88), ground: Color(red: 0.45, green: 0.40, blue: 0.35), decor: "🏦", stripe: Color(red: 0.75, green: 0.60, blue: 0.20), props: ["🏧", "💳", "🧾", "💼", "🪙"]),
         Look(name: "Sunucu odası", top: Color(red: 0.06, green: 0.10, blue: 0.16), bottom: Color(red: 0.12, green: 0.20, blue: 0.30), ground: Color(red: 0.18, green: 0.22, blue: 0.28), decor: "🖥️", stripe: Color(red: 0.10, green: 0.90, blue: 0.60), props: ["🖥️", "💾", "📡", "🔌", "🤖"]),
         Look(name: "Gizli laboratuvar", top: Color(red: 0.12, green: 0.08, blue: 0.20), bottom: Color(red: 0.30, green: 0.15, blue: 0.40), ground: Color(red: 0.20, green: 0.15, blue: 0.25), decor: "☣️", stripe: Color(red: 0.70, green: 0.95, blue: 0.20), props: ["☣️", "🧪", "👽", "🧠", "⚡️"]),
-        Look(name: "Kumarhane", top: Color(red: 0.10, green: 0.25, blue: 0.15), bottom: Color(red: 0.20, green: 0.45, blue: 0.25), ground: Color(red: 0.35, green: 0.10, blue: 0.10), decor: "🎰", stripe: Color(red: 0.95, green: 0.80, blue: 0.25), props: ["🎰", "🃏", "🎲", "🍸", "💵"]),
+        Look(name: "Oyun salonu", top: Color(red: 0.10, green: 0.25, blue: 0.15), bottom: Color(red: 0.20, green: 0.45, blue: 0.25), ground: Color(red: 0.35, green: 0.10, blue: 0.10), decor: "🕹️", stripe: Color(red: 0.95, green: 0.80, blue: 0.25), props: ["🕹️", "🎳", "🎯", "🎱", "🍿"]),
         Look(name: "Banka koridoru", top: Color(red: 0.25, green: 0.27, blue: 0.32), bottom: Color(red: 0.40, green: 0.42, blue: 0.48), ground: Color(red: 0.15, green: 0.15, blue: 0.18), decor: "🚨", stripe: Color(red: 0.90, green: 0.20, blue: 0.20), props: ["🚨", "📹", "🔒", "🧯", "🚪"]),
         Look(name: "Ana kasa", top: Color(red: 0.20, green: 0.18, blue: 0.10), bottom: Color(red: 0.45, green: 0.38, blue: 0.15), ground: Color(red: 0.25, green: 0.22, blue: 0.18), decor: "💎", stripe: Color(red: 1.0, green: 0.85, blue: 0.30), props: ["💰", "💎", "🪙", "💵", "🏆"]),
     ]
@@ -3389,14 +3387,14 @@ func cycleLine(_ log: CycleLog, _ p: CyclePrediction, now: Date = .now) -> Strin
     let level = p.fertility(now)
     if log.forPartner {
         if inPeriod { return "Regl dönemi. Sıcak su torbası + sevdiği atıştırmalık = kahramanlık 🦸" }
-        if (0...3).contains(daysToNext) { return "Çikolata ve çiçek zamanı 🍫💐 Sabır seviyeni yükselt." }
-        if level == .peak { return "Ovülasyon dönemi: romantik hava yüksek olabilir 😏🕯️" }
+        if (0...3).contains(daysToNext) { return "Regl yaklaşıyor. Çikolata ve çiçek zamanı 🍫💐" }
+        if level == .peak { return "Ovülasyon dönemi: doğurganlık en yüksek seviyede." }
         if level == .high { return "Doğurgan pencere. Enerjisi yüksek olabilir ✨" }
         return "Sakin günler. Bir sürpriz yapmanın tam zamanı 😊"
     } else {
         if inPeriod { return "Regl dönemindesin. Bol su, sıcak su torbası ve kendine iyi bak 🌸" }
         if (0...3).contains(daysToNext) { return "Regl yaklaşıyor. Çantana ped/tampon koymayı unutma 🌸" }
-        if level == .peak { return "Doğurganlığın en yüksek olduğu günler. Romantik hava da yüksek olabilir 😏" }
+        if level == .peak { return "Doğurganlığın en yüksek olduğu günler." }
         if level == .high { return "Doğurgan penceredesin ✨" }
         return "Döngünün sakin günleri."
     }
@@ -3938,7 +3936,7 @@ struct CycleSettings: View {
             }
         } header: { Text("Regl takibi") } footer: {
             Text(log.forPartner
-                 ? "Beyler, bu sizin için de 😉 Partnerinin döngüsünü gir; çikolata ve çiçek alma zamanını, sabır gerektiren günleri ve romantik havanın yüksek olabileceği dönemi söyleyeyim."
+                 ? "Partnerinin döngüsünü gir; reglinin ne zaman beklendiğini, çikolata ve çiçek alma zamanını ve destek olabileceğin günleri söyleyeyim."
                  : "Regl tarihlerini gir; sonrakileri, doğurgan günleri ve olası aralığı tahmin edeyim. Erkekler de kullanabilir: “Partnerim” seç, çikolata zamanını hatırlatayım 🍫💐 Döngü ekranının üstünden Apple Sağlık ile eşitleyebilirsin. Veriler yalnızca bu telefonda durur.")
         }
     }
@@ -4426,7 +4424,7 @@ struct GymSheet: View {
                          : "Süre bitince gerçek alarm çalar, telefon sessizdeyken bile.")
                 }
             }
-            .navigationTitle("You Gotta Work B.tch").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("YGWB").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Kapat") { dismiss() } } }
             .task { await gym.refresh() }
             .onAppear { exercises = WorkoutText.parse(programText, defaultRest: defaultRest) }
@@ -4441,7 +4439,7 @@ struct GymSheet: View {
                 Text("🏋️ Spor").tag(true)
                 Text("📚 Ders").tag(false)
             }.pickerStyle(.segmented)
-        } footer: { Text(gym.weekSummary.map { $0 + " 💅" } ?? "You Gotta Work B.tch 💅") }
+        } footer: { Text(gym.weekSummary.map { $0 + " 💅" } ?? "YGWB 💅") }
         if sportMode {
             Section {
                 TextField("Programını yapıştır ya da yaz\nör. Bench press 4x10 90 sn", text: $programText, axis: .vertical)

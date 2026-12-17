@@ -242,7 +242,7 @@ extension AlertPlan {
                                                      trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false)))
                 }
                 if log.forPartner {
-                    add(cal.date(byAdding: .day, value: -2, to: next)!, "🍫💐 Çikolata ve çiçek zamanı", "Partnerinin regli 2 gün içinde bekleniyor. Sabır ve sıcak su torbası hazır olsun.", "before")
+                    add(cal.date(byAdding: .day, value: -2, to: next)!, "🍫💐 Çikolata ve çiçek zamanı", "Partnerinin regli 2 gün içinde bekleniyor. Sıcak su torbası ve sevdiği atıştırmalık hazır olsun.", "before")
                 } else {
                     add(cal.date(byAdding: .day, value: -2, to: next)!, "🌸 Regl yaklaşıyor", "2 gün içinde bekleniyor. Çantana ped/tampon koymayı unutma.", "before")
                     add(cal.date(byAdding: .day, value: 3, to: next)!, "🌸 Regl başladı mı?", "Tahmin edilen günden 3 gün geçti. Başladıysa kaydetmeyi unutma.", "late")
