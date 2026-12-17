@@ -93,7 +93,7 @@ struct BoardView: View {
                         Text(tick, format: .dateTime.weekday(.wide).day().month(.wide))
                             .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                             .textCase(.uppercase)
-                        Image("Logo").resizable().scaledToFit().frame(maxWidth: 300).accessibilityLabel("Sh.t I Forgot")
+                        BrandLogo().frame(maxWidth: 300, alignment: .leading)
                         Text("by Artun of House KIRKER, First of His Name, Protector of the Epidermis, Master of Drug Mechanisms, Lord of Cytokines, Collector of Hobbies, King of Unfinished Projects, and the Forgetter of Everything")
                             .font(.custom("Bradley Hand", size: 14, relativeTo: .footnote))
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -251,7 +251,7 @@ struct BoardView: View {
                 edit = opened
                 board.openedItem = nil
             }
-            .alert("Sh.t I Forgot", isPresented: Binding(get: { board.tab == 0 && board.message != nil }, set: { if !$0 { board.message = nil } })) {
+            .alert("Shoot, I Forgot", isPresented: Binding(get: { board.tab == 0 && board.message != nil }, set: { if !$0 { board.message = nil } })) {
                 Button("Tamam") { board.message = nil }
             } message: { Text(board.message ?? "") }
             .task(id: photoPick) { if let photoPick { await readScreenshot(photoPick) } }
@@ -875,3 +875,48 @@ struct Editor: View {
     }
 }
 
+
+/// The "SHOOT, I FORGOT" wordmark: white heavy letters with a black outline, a yellow dot,
+/// a yellow underline under "FORGOT" and three yellow sparks, drawn in code so it scales.
+struct BrandLogo: View {
+    private let yellow = Color(red: 1, green: 0.78, blue: 0.05)
+
+    var body: some View {
+        HStack(alignment: .lastTextBaseline, spacing: 0) {
+            outlined("SHOOT")
+            outlined(",", fill: yellow)
+            outlined(" I ")
+            outlined("FORGOT")
+                .overlay(alignment: .bottom) {
+                    Capsule().fill(yellow).frame(height: 5).overlay(Capsule().stroke(.black, lineWidth: 1.5))
+                        .padding(.horizontal, 4).offset(y: 7)
+                }
+                .overlay(alignment: .topTrailing) { sparks.offset(x: 14, y: -10) }
+        }
+        .padding(.trailing, 16).padding(.top, 8).padding(.bottom, 8)
+        .lineLimit(1).minimumScaleFactor(0.5)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Shoot, I Forgot")
+    }
+
+    private func outlined(_ text: String, fill: Color = .white) -> some View {
+        let font = Font.system(size: 34, weight: .black, design: .rounded).italic()
+        return ZStack {
+            ForEach(0..<8, id: \.self) { i in
+                let angle = Double(i) / 8 * 2 * .pi
+                Text(text).font(font).foregroundStyle(.black).offset(x: cos(angle) * 2.5, y: sin(angle) * 2.5)
+            }
+            Text(text).font(font).foregroundStyle(fill)
+        }
+    }
+
+    private var sparks: some View {
+        ZStack {
+            ForEach([-50.0, -20.0, 10.0], id: \.self) { deg in
+                Capsule().fill(yellow).frame(width: 4, height: 11)
+                    .overlay(Capsule().stroke(.black, lineWidth: 1))
+                    .offset(y: -9).rotationEffect(.degrees(deg + 40))
+            }
+        }
+    }
+}

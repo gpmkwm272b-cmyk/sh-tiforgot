@@ -301,7 +301,7 @@ final class Board: ObservableObject {
             return
         }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-            reportCard("Canlı Etkinlikler kapalı. iPhone Ayarlar > Sh.t I Forgot > Canlı Etkinlikler’i aç.")
+            reportCard("Canlı Etkinlikler kapalı. iPhone Ayarlar > Shoot, I Forgot > Canlı Etkinlikler’i aç.")
             return
         }
         // iOS starts a card only while the app is fully in front. During launch, or when this runs

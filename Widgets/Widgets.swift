@@ -372,7 +372,7 @@ struct AddTaskControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "control.addTask") {
             ControlWidgetButton(action: OpenAddTaskIntent()) { Label("Görev ekle", systemImage: "plus.circle.fill") }
-        }.displayName("Görev ekle").description("Sh.t I Forgot’ta hızlıca görev yaz.")
+        }.displayName("Görev ekle").description("Shoot, I Forgot’ta hızlıca görev yaz.")
     }
 }
 

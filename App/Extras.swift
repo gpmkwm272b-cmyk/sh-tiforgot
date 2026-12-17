@@ -56,7 +56,7 @@ enum Wake {
             let manager = AlarmManager.shared
             if manager.authorizationState == .notDetermined { _ = try await manager.requestAuthorization() }
             guard manager.authorizationState == .authorized else {
-                throw NSError(domain: "Wake", code: 1, userInfo: [NSLocalizedDescriptionKey: "Alarm izni kapalı. Ayarlar > Sh.t I Forgot bölümünden alarm iznini aç."])
+                throw NSError(domain: "Wake", code: 1, userInfo: [NSLocalizedDescriptionKey: "Alarm izni kapalı. Ayarlar > Shoot, I Forgot bölümünden alarm iznini aç."])
             }
             let schedule: Alarm.Schedule
             if let date = entry.date, entry.days.isEmpty {
@@ -83,7 +83,7 @@ enum Wake {
         #endif
         let content = UNMutableNotificationContent()
         content.title = "Uyan!"
-        content.body = "Sh.t I Forgot alarmı"
+        content.body = "Shoot, I Forgot alarmı"
         content.sound = .default
         let center = UNUserNotificationCenter.current()
         if entry.days.isEmpty, let date = entry.date {
@@ -396,7 +396,7 @@ struct SettingsSheet: View {
                 if let note { Text(note).font(.footnote) }
                 CycleSettings()
                 Section {
-                    Text("Siri’ye “Sh.t I Forgot görev ekle” de, sonra görevi söyle. “yarın 15.00 dişçi” gibi saatli de söyleyebilirsin.")
+                    Text("Siri’ye “Shoot, I Forgot görev ekle” de, sonra görevi söyle. “yarın 15.00 dişçi” gibi saatli de söyleyebilirsin.")
                         .font(.footnote)
                 } header: { Text("Siri") } footer: {
                     let info = Bundle.main.infoDictionary
@@ -724,7 +724,7 @@ struct PlacePicker: View {
                             busy = true
                             defer { busy = false }
                             guard let location = await grabber.current() else {
-                                note = "Konum alınamadı. Ayarlar > Sh.t I Forgot > Konum bölümünden izin ver."
+                                note = "Konum alınamadı. Ayarlar > Shoot, I Forgot > Konum bölümünden izin ver."
                                 return
                             }
                             add(name: newName, at: location.coordinate)
@@ -847,7 +847,7 @@ enum Tour {
         TourPage(icon: "calendar", title: "Takvim ve özel günler",
                  text: "Bayramlar, tatiller, doğum günlerin ve görevlerin tek takvimde. Doğum günlerini 2 gün ve 1 gün önce, pazar akşamı da haftanın özetini hatırlatırım. Bir güne basılı tutup diğer günlere sürüklersen o günlere çalışma konusu ya da görev ekleyebilirsin."),
         TourPage(icon: "pin.fill", title: "Hep gözünün önünde",
-                 text: "Bir görevi bildirim merkezine sabitle. Kontrol Merkezi’ne düğme ekle ya da Siri’ye “Sh.t I Forgot görev ekle” de."),
+                 text: "Bir görevi bildirim merkezine sabitle. Kontrol Merkezi’ne düğme ekle ya da Siri’ye “Shoot, I Forgot görev ekle” de."),
         TourPage(icon: "externaldrive.fill", title: "Kayıtların sende",
                  text: "Her şey sadece bu telefonda durur. Ayarlar’dan yedek alabilirsin.")
     ]
@@ -870,7 +870,7 @@ struct TourView: View {
                     VStack(spacing: 22) {
                         Spacer()
                         if offset == 0 {
-                            Image("Logo").resizable().scaledToFit().frame(maxWidth: 280)
+                            BrandLogo().frame(maxWidth: 280)
                         }
                         Image(systemName: page.icon).font(.system(size: 44, weight: .bold)).foregroundStyle(.black)
                             .frame(width: 96, height: 96).background(accent, in: RoundedRectangle(cornerRadius: 28))
