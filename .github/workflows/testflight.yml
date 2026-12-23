@@ -2,13 +2,17 @@ name: Kişisel TestFlight
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Mac makinesi türü
+        default: macos-26
 
 env:
   APP_BASE_ID: com.gpmkwm272b.shtiforgot
 
 jobs:
   testflight:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
