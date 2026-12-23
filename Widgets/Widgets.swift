@@ -92,7 +92,7 @@ struct ListFace: View {
                         Text(item.title).font(.caption.weight(.medium)).lineLimit(1)
                         Spacer(minLength: 0)
                         if family != .systemSmall {
-                            Text(item.allDay == true ? "Gün boyu" : item.eventTime.formatted(date: .omitted, time: .shortened)).font(.caption2).foregroundStyle(.secondary)
+                            Text(item.allDay == true ? "Gün boyu" : item.eventTime.formatted(.home.hour(.twoDigits(amPM: .omitted)).minute())).font(.caption2).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -319,7 +319,7 @@ struct CycleFace: View {
     let entry: CycleEntry
     var body: some View {
         let log = entry.log
-        let emoji = (log?.forPartner ?? false) ? "🧛" : "🌸"
+        let emoji = (log?.forPartner ?? false) ? "💞" : "🌸"
         let line = text(log)
         switch family {
         case .accessoryInline:

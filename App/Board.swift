@@ -63,6 +63,7 @@ final class Board: ObservableObject {
         items = try Archive.save(item)
         WidgetCenter.shared.reloadAllTimelines()
         refresh()
+        if item.horizon == .near { askForAlerts() }
         // Put a pinned task on the card right away; a failure is reported, not swallowed.
         if item.pinned == true { Task { await settle(); refresh(); await settle() } }
     }
@@ -100,6 +101,8 @@ final class Board: ObservableObject {
                 if routineUndo == undo { routineUndo = nil }
             }
         }
+        // Its notification has nothing left to say.
+        removeDelivered("task", id)
         WidgetCenter.shared.reloadAllTimelines()
         refresh()
     }
@@ -344,7 +347,10 @@ extension Board {
         var edited = note
         edited.updated = .now
         all.insert(edited, at: 0)
-        do { try NoteStore.write(all); notes = all; refresh() } catch { message = "Liste kaydedilemedi. " + error.localizedDescription }
+        do {
+            try NoteStore.write(all); notes = all; refresh()
+            if note.remindAt != nil || note.place != nil { askForAlerts() }
+        } catch { message = "Liste kaydedilemedi. " + error.localizedDescription }
     }
     func deleteNote(_ id: UUID) {
         let all = notes.filter { $0.id != id }
@@ -411,11 +417,25 @@ extension Board {
         var all = deadlines.filter { $0.id != deadline.id }
         all.append(deadline)
         all.sort { $0.due < $1.due }
-        do { try DeadlineStore.write(all); deadlines = all; refresh() } catch { message = "Kaydedilemedi. " + error.localizedDescription }
+        do { try DeadlineStore.write(all); deadlines = all; refresh(); askForAlerts() } catch { message = "Kaydedilemedi. " + error.localizedDescription }
     }
     func deleteDeadline(_ id: UUID) {
         let all = deadlines.filter { $0.id != id }
         do { try DeadlineStore.write(all); deadlines = all; refresh(); removeDelivered("deadline", id) } catch { message = error.localizedDescription }
+    }
+}
+
+extension Board {
+    /// Asks for notifications the first time something that reminds is saved (iOS shows the
+    /// question once); without this nothing would ring until the card on the home screen was tapped.
+    func askForAlerts() {
+        guard !Demo.enabled, UIApplication.shared.applicationState == .active else { return }
+        Task {
+            let center = UNUserNotificationCenter.current()
+            guard await center.notificationSettings().authorizationStatus == .notDetermined else { return }
+            _ = try? await center.requestAuthorization(options: [.alert, .sound])
+            refresh()
+        }
     }
 }
 
@@ -426,7 +446,7 @@ extension Board {
 extension Board {
     /// The study plan is saved in one place; the calendar and notifications read it from here.
     func saveStudy(_ plan: StudyPlan) {
-        do { try StudyStore.write(plan); studyPlan = plan; refresh() }
+        do { try StudyStore.write(plan); studyPlan = plan; refresh(); askForAlerts() }
         catch { message = "Çalışma programı kaydedilemedi. " + error.localizedDescription }
     }
 }

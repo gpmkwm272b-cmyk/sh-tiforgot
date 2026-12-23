@@ -83,23 +83,22 @@ struct MeetingForm: View {
 
     /// Reads the text in a screenshot on the device (no network).
     static func readText(from raw: Data) async -> String {
-        guard let source = CGImageSourceCreateWithData(raw as CFData, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 2400
-              ] as CFDictionary) else { return "" }
-        return await withCheckedContinuation { continuation in
-            let request = VNRecognizeTextRequest { request, _ in
-                let lines = (request.results as? [VNRecognizedTextObservation] ?? []).compactMap { $0.topCandidates(1).first?.string }
-                continuation.resume(returning: lines.joined(separator: "\n"))
-            }
+        // Off the main thread, so the screen does not freeze. The results are read after perform():
+        // a completion handler is also called when perform() throws, which resumed twice and crashed.
+        await Task.detached(priority: .userInitiated) {
+            guard let source = CGImageSourceCreateWithData(raw as CFData, nil),
+                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 2400
+                  ] as CFDictionary) else { return "" }
+            let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
             request.recognitionLanguages = ["tr-TR", "en-US"]
             request.usesLanguageCorrection = false
-            do { try VNImageRequestHandler(cgImage: image).perform([request]) }
-            catch { continuation.resume(returning: "") }
-        }
+            do { try VNImageRequestHandler(cgImage: image).perform([request]) } catch { return "" }
+            return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+        }.value
     }
 
     var url: URL? {

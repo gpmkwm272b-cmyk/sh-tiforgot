@@ -141,7 +141,7 @@ struct DayNotice {
             let fire = cal.date(bySettingHour: 8, minute: 0, second: 0, of: day)!
             guard fire > now else { return nil }
             let lines = group.sorted { $0.eventTime < $1.eventTime }.map {
-                $0.eventTime.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute()) + " " + $0.title
+                $0.eventTime.formatted(.home.hour(.twoDigits(amPM: .omitted)).minute()) + " " + $0.title
             }
             return DayNotice(day: day, fire: fire, titles: lines, hasPublicDay: false, morning: true)
         }
@@ -164,7 +164,7 @@ struct DayNotice {
         if !tasks.isEmpty { lines.append("✅ \(tasks.count) planlı iş") }
         let personal = days.filter { $0.annualID != nil }
         if !personal.isEmpty {
-            lines.append("🎂 " + personal.map { $0.title + " (" + $0.date.formatted(.dateTime.weekday(.abbreviated)) + ")" }.joined(separator: ", "))
+            lines.append("🎂 " + personal.map { $0.title + " (" + $0.date.formatted(.home.weekday(.abbreviated)) + ")" }.joined(separator: ", "))
         }
         let holidays = days.filter { $0.annualID == nil && $0.kind == "Resmî tatil" }
         if !holidays.isEmpty { lines.append("🏖 " + Set(holidays.map { TurkeyCalendar.short($0.title) }).sorted().joined(separator: ", ")) }
@@ -200,7 +200,7 @@ struct DayNotice {
             content.body = titles.joined(separator: "\n")
         } else {
             content.title = (lead == 1 ? "Yarın · " : "\(lead) gün sonra · ") + titles.joined(separator: " · ")
-            content.body = hasPublicDay ? "Paylaşımını hazırlamak için hatırlatma" : "Yıllık özel gün hatırlatması"
+            content.body = hasPublicDay ? "Özel gün hatırlatması" : "Yıllık özel gün hatırlatması"
         }
         content.sound = .default
         content.userInfo = ["calendarDay": day.timeIntervalSince1970]
@@ -233,7 +233,7 @@ extension AlertPlan {
                     guard let at = cal.date(bySettingHour: 9, minute: 0, second: 0, of: day), at > now else { return }
                     let content = UNMutableNotificationContent()
                     // With the Face ID lock on, keep the lock screen discreet.
-                    content.title = log.faceID ? (log.forPartner ? "🧛 Hatırlatma" : "🌸 Hatırlatma") : title
+                    content.title = log.faceID ? (log.forPartner ? "💞 Hatırlatma" : "🌸 Hatırlatma") : title
                     content.body = log.faceID ? "Takviminde bir hatırlatma var." : body
                     content.sound = .default
                     var when = cal.dateComponents([.year, .month, .day, .hour, .minute], from: at)
@@ -259,7 +259,7 @@ extension AlertPlan {
                 deadline.alertDates(now: now).map { at, text in
                     let content = UNMutableNotificationContent()
                     content.title = "⏳ " + deadline.title
-                    content.body = text + " · " + deadline.due.formatted(.dateTime.day().month(.wide).hour().minute())
+                    content.body = text + " · " + deadline.due.formatted(.home.day().month(.wide).hour().minute())
                     content.sound = .default
                     content.userInfo = ["deadline": deadline.id.uuidString]
                     var when = TurkeyCalendar.cal.dateComponents([.year, .month, .day, .hour, .minute], from: at)
@@ -460,7 +460,6 @@ extension AlertPlan {
             var notes: [String] = []
             let missing = Array(Set(plan.missedFirst + failed)).sorted()
             if !missing.isEmpty { notes.append("Uyarısı sıraya alınamayan görevler: " + missing.joined(separator: ", ")) }
-            if !plan.limitedRepeats.isEmpty { notes.append("İlerideki tekrarları yenilemek için uygulamayı yeniden aç: " + plan.limitedRepeats.joined(separator: ", ")) }
             if dayNotices.isEmpty && !upcoming.isEmpty { notes.append("Takvim uyarıları için bildirim sırası dolu. Uygulamayı yeniden açarak sırayı yenile.") }
             return notes.isEmpty ? nil : notes.joined(separator: "\n")
         }

@@ -36,11 +36,28 @@ struct CalendarDay: Identifiable {
     func alerts(_ prefs: CalendarPreferences) -> Bool { prefs.overrides[preferenceKey] ?? defaultAlert }
 }
 
+/// Dates as text in the same zone and language as the rest of the app (`.dateTime` would use the phone's own).
+extension FormatStyle where Self == Date.FormatStyle {
+    static var home: Date.FormatStyle {
+        Date.FormatStyle(locale: Locale(identifier: "tr_TR"), calendar: TurkeyCalendar.cal, timeZone: TurkeyCalendar.cal.timeZone)
+    }
+}
+
 enum TurkeyCalendar {
+    /// The phone's time zone at first launch, kept from then on: hours match the phone's clock wherever the
+    /// app is set up, and saved days don't slide by one when travelling. The widgets and the share sheet read the same one.
+    static let homeZone: TimeZone = {
+        let turkey = TimeZone(identifier: "Europe/Istanbul")!
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "SharedGroup") as? String,
+              let defaults = UserDefaults(suiteName: group) else { return turkey }
+        if let saved = defaults.string(forKey: "homeZone"), let zone = TimeZone(identifier: saved) { return zone }
+        defaults.set(TimeZone.current.identifier, forKey: "homeZone")
+        return TimeZone.current
+    }()
     static let cal: Calendar = {
         var c = Calendar(identifier: .gregorian)
         c.locale = Locale(identifier: "tr_TR")
-        c.timeZone = TimeZone(identifier: "Europe/Istanbul")!
+        c.timeZone = homeZone
         c.firstWeekday = 2
         return c
     }()

@@ -39,6 +39,8 @@ enum Wake {
     }
 
     private static let key = "wakeAlarms"
+    /// Real alarms (through silent mode) need iOS 26; before that a notification with sound is sent.
+    static var ringsInSilent: Bool { if #available(iOS 26.0, *) { return true } else { return false } }
 
     static func list() -> [Entry] {
         guard let data = UserDefaults.standard.data(forKey: key),
@@ -86,6 +88,9 @@ enum Wake {
         content.body = "Shoot, I Forgot alarmı"
         content.sound = .default
         let center = UNUserNotificationCenter.current()
+        guard try await center.requestAuthorization(options: [.alert, .sound]) else {
+            throw NSError(domain: "Wake", code: 2, userInfo: [NSLocalizedDescriptionKey: "Bildirim izni kapalı. Ayarlar > Shoot, I Forgot > Bildirimler bölümünden aç."])
+        }
         if entry.days.isEmpty, let date = entry.date {
             let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
             try await center.add(UNNotificationRequest(identifier: "wake|\(entry.id.uuidString)|0", content: content,
@@ -173,6 +178,9 @@ struct WakeSheet: View {
                         Text(Calendar.current.isDateInToday(target) ? "Bugün " : "Yarın ") + Text(target, format: .dateTime.hour().minute()) + Text(" çalacak. Çalarken 10 dk erteleyebilirsin.")
                     }
                 }
+                if !Wake.ringsInSilent {
+                    Section { Text("Bu iOS sürümünde alarm bildirim sesiyle gelir ve sessizde çalmaz. Sessizde de çalması için iOS 26 gerekir.").font(.footnote) }
+                }
                 Section {
                     Button {
                         Task {
@@ -183,8 +191,10 @@ struct WakeSheet: View {
                             entry.days = mode == 0 ? Array(days) : []
                             if entry.days.isEmpty { entry.date = target }
                             do {
+                                // The new one first: if it can't be set, the old alarm stays.
+                                try await Wake.schedule(entry)
                                 if let editing { Wake.cancel(editing) }
-                                try await Wake.schedule(entry); alarms = Wake.list(); dismiss()
+                                alarms = Wake.list(); dismiss()
                             }
                             catch { self.error = error.localizedDescription }
                         }
@@ -224,6 +234,8 @@ struct WakeSheet: View {
                     } header: { Text("Kurulu alarmlar") } footer: { Text("Değiştirmek için alarma dokun.") }
                 }
             }
+            // Alarms ring by the phone's own clock, so this screen uses it too.
+            .environment(\.timeZone, .current).environment(\.calendar, .current)
             .navigationTitle("Beni uyandır").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Kapat") { dismiss() } } }
         }
@@ -396,6 +408,16 @@ struct SettingsSheet: View {
                 if let note { Text(note).font(.footnote) }
                 CycleSettings()
                 Section {
+                    Link(destination: URL(string: "https://gpmkwm272b-cmyk.github.io/shtiforgot/privacy.html")!) {
+                        Label("Gizlilik politikası", systemImage: "hand.raised.fill")
+                    }
+                    Link(destination: URL(string: "https://gpmkwm272b-cmyk.github.io/shtiforgot/")!) {
+                        Label("Destek", systemImage: "questionmark.circle")
+                    }
+                } header: { Text("Gizlilik ve destek") } footer: {
+                    Text("Kayıtların yalnızca bu telefonda durur; hesap, sunucu ve reklam yok.")
+                }
+                Section {
                     Text("Siri’ye “Shoot, I Forgot görev ekle” de, sonra görevi söyle. “yarın 15.00 dişçi” gibi saatli de söyleyebilirsin.")
                         .font(.footnote)
                 } header: { Text("Siri") } footer: {
@@ -406,7 +428,7 @@ struct SettingsSheet: View {
             .navigationTitle("Ayarlar").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Kapat") { dismiss() } }
             .fileExporter(isPresented: $exporting, document: document, contentType: .json,
-                          defaultFilename: "ShtIForgot-yedek-" + Date.now.formatted(.iso8601.year().month().day())) { result in
+                          defaultFilename: "ShootIForgot-yedek-" + Date.now.formatted(.iso8601.year().month().day())) { result in
                 if case .success = result { note = "Yedek kaydedildi." }
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
@@ -452,7 +474,7 @@ struct AddTaskIntent: AppIntent {
         try Board.shared.save(item)
         await Board.shared.settle()
         if let date = parsed.date {
-            return .result(dialog: "\(item.title) eklendi, \(date.formatted(.dateTime.weekday(.wide).hour().minute())) hatırlatırım.")
+            return .result(dialog: "\(item.title) eklendi, \(date.formatted(.home.weekday(.wide).hour().minute())) hatırlatırım.")
         }
         return .result(dialog: "\(item.title) eklendi.")
     }
@@ -839,7 +861,7 @@ enum Tour {
         TourPage(icon: "drop.fill", title: "Regl takibi",
                  text: "Ayarlar’dan aç. Takvimde güne dokunup kanama ve belirti gir; reglini, PMS dönemini ve doğurgan günleri tahmin ederim, tekrarlayan belirtilerini öğrenirim. Apple Sağlık ile eşitlenir. Erkekler “Partnerim” seçsin, çikolata zamanını hatırlatayım 🍫"),
         TourPage(icon: "book.closed.fill", title: "Çalışma programı",
-                 text: "Alttaki sekmede gün gün ya da hafta hafta ne çalışacağını yaz. “1-5 ocak farma” gibi yapıştır ya da programın fotoğrafını çek, ben ayırayım. Sabah o günün konusunu hatırlatırım."),
+                 text: "Alttaki sekmede gün gün ya da hafta hafta ne çalışacağını yaz. “1-5 ocak farma” gibi yapıştır ya da programın fotoğrafını çek, ben ayırayım. İstersen sayfa hedefi koy (toplam ya da günlük), okudukça işaretle. Sabah o günün konusunu hatırlatırım."),
         TourPage(icon: "tray.full.fill", title: "Geçmiş",
                  text: "Yaptığın işler Geçmiş’te durur. ⋯ ile geri yükle ya da tamamen sil."),
         TourPage(icon: "calendar", title: "Takvim ve özel günler",
@@ -1118,6 +1140,7 @@ struct ParkSheet: View {
                             spot = await Parking.save(note: note, photo: photo, remindAt: remind ? remindAt : nil, keepExisting: true)
                             busy = false
                             board.refresh()
+                            if remind { board.askForAlerts() }
                             dismiss()
                         }
                     } label: {
@@ -1441,6 +1464,9 @@ struct PhotoViewer: View {
     }
 }
 
+// The games are left out of the app for now: nothing opens them, and unused features must not ship
+// (App Review 2.3.1). Add GAMES to SWIFT_ACTIVE_COMPILATION_CONDITIONS to bring them back.
+#if GAMES
 // MARK: - Memory games
 
 enum GameScores {
@@ -3175,6 +3201,8 @@ extension Color {
     }
 }
 
+#endif
+
 // MARK: - Apple Health sync for the cycle log
 
 /// Reads period, spotting and symptom records from Apple Health and writes this app's own
@@ -3407,7 +3435,7 @@ struct CycleCard: View {
         let p = CyclePrediction(log)
         let cal = TurkeyCalendar.cal
         HStack(spacing: 12) {
-            Text(log.forPartner ? "🧛" : "🌸").font(.title2).frame(width: 40, height: 40).background((log.forPartner ? Color.red : Color.pink).opacity(0.2), in: RoundedRectangle(cornerRadius: 12))
+            Text(log.forPartner ? "💞" : "🌸").font(.title2).frame(width: 40, height: 40).background((log.forPartner ? Color.red : Color.pink).opacity(0.2), in: RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 2) {
                 if log.faceID {
                     Text(log.forPartner ? "Partnerimin döngüsü" : "Döngüm").font(.headline)
@@ -3483,7 +3511,7 @@ struct CycleScreen: View {
                     Text("Kimin döngüsünü takip ediyorsun?").font(.headline)
                     HStack(spacing: 10) {
                         whoButton("🌸", "Kendim", partner: false)
-                        whoButton("🧛", "Partnerim", partner: true)
+                        whoButton("💞", "Partnerim", partner: true)
                     }.padding(.vertical, 4)
                 } footer: { Text("Sonra buradan değiştirebilirsin.") }
             }
@@ -3492,7 +3520,7 @@ struct CycleScreen: View {
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 Picker("Kimin döngüsü", selection: Binding(get: { log.forPartner }, set: { setPartner($0) })) {
                     Text("🌸 Kendim").tag(false)
-                    Text("🧛 Partnerim").tag(true)
+                    Text("💞 Partnerim").tag(true)
                 }.pickerStyle(.segmented).listRowBackground(Color.clear)
             }
             healthSection
@@ -3503,10 +3531,10 @@ struct CycleScreen: View {
                     LabeledContent(log.factor == .hormonal ? "Sonraki kanama" : "Sonraki regl") {
                         Text(next, format: .dateTime.day().month(.wide).weekday(.abbreviated)).bold()
                     }
-                    LabeledContent("Olası aralık", value: "\(from.formatted(.dateTime.day().month())) – \(to.formatted(.dateTime.day().month()))")
+                    LabeledContent("Olası aralık", value: "\(from.formatted(.home.day().month())) – \(to.formatted(.home.day().month()))")
                     LabeledContent("Ortalama regl süresi", value: "\(Int(p.averagePeriod.rounded())) gün")
                     if !log.forPartner, let window = insights.pmsWindow(before: next) {
-                        LabeledContent("Olası PMS", value: "\(window.from.formatted(.dateTime.day().month())) – \(window.to.formatted(.dateTime.day().month()))")
+                        LabeledContent("Olası PMS", value: "\(window.from.formatted(.home.day().month())) – \(window.to.formatted(.home.day().month()))")
                     }
                 } else if !log.predictsPeriods {
                     Text("Bu dönemde regl tahmini ve hatırlatmaları duraklatıldı. Kanama olursa yine de kaydedebilirsin.")
@@ -3640,6 +3668,11 @@ struct CycleScreen: View {
             Section {
                 Text("Bu bölüm geçmiş kayıtlara dayanan bir tahmindir; tıbbi tavsiye değildir ve doğum kontrolü yöntemi olarak kullanılmamalıdır. Döngü düzensizse ya da bir sorun fark edersen hekimine danış.")
                     .font(.footnote).foregroundStyle(.secondary)
+                Text("Nasıl hesaplanır: Sonraki regl, kayıtlı döngülerinin uzunluğuna göre bulunur. Yumurtlama, sonraki reglden 14 gün önce varsayılır; gerçekte kişiden kişiye değişir.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Link("Kaynak: NHS, âdet döngüsü ve doğurganlık (İngilizce)",
+                     destination: URL(string: "https://www.nhs.uk/conditions/periods/fertility-in-the-menstrual-cycle/")!)
+                    .font(.footnote)
             }
         }
     }
@@ -3687,12 +3720,13 @@ struct CycleScreen: View {
                     legend(CycleHero.tint(log), "Regl"); legend(CycleHero.tint(log).opacity(0.3), "Tahmin"); legend(Color.orange, "Not")
                 }
                 if log.showsFertility {
-                    HStack(spacing: 10) {
-                        legend(CyclePrediction.Level.medium.color, "Az riskli")
-                        legend(CyclePrediction.Level.high.color, "Riskli")
-                        legend(CyclePrediction.Level.peak.color, "Çok riskli")
+                    HStack(spacing: 8) {
+                        Text("Doğurganlık:")
+                        legend(CyclePrediction.Level.medium.color, "Orta")
+                        legend(CyclePrediction.Level.high.color, "Yüksek")
+                        legend(CyclePrediction.Level.peak.color, "En yüksek")
                         HStack(spacing: 3) { Circle().fill(Color.blue).frame(width: 6, height: 6); Text("Yumurtlama") }
-                    }
+                    }.lineLimit(1).minimumScaleFactor(0.7)
                 }
             }.font(.caption2).foregroundStyle(.secondary)
         }
@@ -3745,6 +3779,7 @@ struct CycleScreen: View {
         try? CycleStore.write(log)
         WidgetCenter.shared.reloadTimelines(ofKind: "cycle")
         board.refresh()
+        if !log.periods.isEmpty { board.askForAlerts() }
         if log.healthSync == true && !log.forPartner { HealthSync.enqueue(log) }
     }
 
@@ -3836,7 +3871,7 @@ struct CycleDaySheet: View {
                     TextField("Bugün nasılsın?", text: $entry.note, axis: .vertical)
                 }
             }
-            .navigationTitle(entry.date.formatted(.dateTime.day().month(.wide).weekday(.wide)))
+            .navigationTitle(entry.date.formatted(.home.day().month(.wide).weekday(.wide)))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
@@ -3956,6 +3991,9 @@ struct ExitSheet: View {
 
     /// Leaving a place can only be noticed with location access; say so instead of failing silently.
     @ViewBuilder private var locationWarning: some View {
+        if check.enabled, check.place == nil, !check.timeOn {
+            Section { Label("Sorabilmem için bir konum seç ya da saat belirle.", systemImage: "exclamationmark.circle.fill").foregroundStyle(.orange) }
+        }
         if check.enabled, check.place != nil, location.status != .authorizedWhenInUse, location.status != .authorizedAlways {
             Section {
                 Label(location.status == .notDetermined ? "Konum izni gerekiyor" : "Konum izni kapalı, evden çıkınca soramam",
@@ -4016,7 +4054,7 @@ struct ExitSheet: View {
                 locationWarning
 
                 Section {
-                    Toggle("Belli saatte de sor", isOn: Binding(get: { check.timeOn }, set: { check.timeOn = $0; save() })).tint(accent)
+                    Toggle("Belli saatte de sor", isOn: Binding(get: { check.timeOn }, set: { check.timeOn = $0; if $0 { check.enabled = true }; save() })).tint(accent)
                     if check.timeOn {
                         DatePicker("Saat", selection: Binding(
                             get: { TurkeyCalendar.cal.date(bySettingHour: check.hour, minute: check.minute, second: 0, of: .now) ?? .now },
@@ -4064,7 +4102,10 @@ struct ExitSheet: View {
     }
 
     private func save() {
-        do { try ExitStore.write(check); board.refresh() } catch { board.message = "Kaydedilemedi. " + error.localizedDescription }
+        do {
+            try ExitStore.write(check); board.refresh()
+            if check.enabled, check.place != nil || check.timeOn { board.askForAlerts() }
+        } catch { board.message = "Kaydedilemedi. " + error.localizedDescription }
     }
 }
 
@@ -4376,6 +4417,9 @@ final class Gym: ObservableObject {
             }
         }
         #endif
+        if UIApplication.shared.applicationState == .active {
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+        }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -4421,7 +4465,7 @@ struct GymSheet: View {
                     }
                 } footer: {
                     Text(gym.sound == .vibrate ? "Titreşim modunda süre bitince sessiz bir bildirim gelir; telefon titrer."
-                         : "Süre bitince gerçek alarm çalar, telefon sessizdeyken bile.")
+                         : (Wake.ringsInSilent ? "Süre bitince gerçek alarm çalar, telefon sessizdeyken bile." : "Süre bitince sesli bildirim gelir. Telefon sessizdeyken de çalması için iOS 26 gerekir."))
                 }
             }
             .navigationTitle("YGWB").navigationBarTitleDisplayMode(.inline)
@@ -4564,7 +4608,7 @@ struct GymSheet: View {
 // MARK: - Cycle wheel
 
 /// The whole cycle as a ring: period, PMS and fertile days as coloured slices, today marked,
-/// and the day number in the middle. Pink with 🌸 for your own cycle, deep red with 🧛 for a partner's.
+/// and the day number in the middle. Pink with 🌸 for your own cycle, deep red with 💞 for a partner's.
 struct CycleHero: View {
     let log: CycleLog
     let p: CyclePrediction
@@ -4594,7 +4638,7 @@ struct CycleHero: View {
 
     private var header: some View {
         HStack {
-            Text(log.forPartner ? "🧛 Partnerinin döngüsü" : "🌸 Döngüm").font(.headline)
+            Text(log.forPartner ? "💞 Partnerinin döngüsü" : "🌸 Döngüm").font(.headline)
             Spacer()
             if p.cycleCount > 0 {
                 Text("Tahmin: \(p.confidence)").font(.caption.bold()).padding(.horizontal, 10).padding(.vertical, 4)
@@ -4643,7 +4687,7 @@ struct CycleHero: View {
                 Text(subtitle(day: day, length: length)).font(.subheadline.bold()).foregroundStyle(tint)
                     .multilineTextAlignment(.center)
             } else {
-                Text(log.forPartner ? "🧛" : "🌸").font(.system(size: 44))
+                Text(log.forPartner ? "💞" : "🌸").font(.system(size: 44))
                 Text("Son regl tarihini gir").font(.caption).foregroundStyle(.secondary)
             }
         }.frame(width: 150)
@@ -4929,8 +4973,8 @@ struct StudyScreen: View {
     }
 
     private func span(_ b: StudyBlock) -> String {
-        if b.isSingleDay { return b.start.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) }
-        return "\(b.start.formatted(.dateTime.day().month(.abbreviated))) – \(b.end.formatted(.dateTime.day().month(.abbreviated)))"
+        if b.isSingleDay { return b.start.formatted(.home.weekday(.abbreviated).day().month(.abbreviated)) }
+        return "\(b.start.formatted(.home.day().month(.abbreviated))) – \(b.end.formatted(.home.day().month(.abbreviated)))"
     }
 
     private func toggle(_ id: UUID, in block: StudyBlock) {
@@ -5130,8 +5174,8 @@ struct StudyImportSheet: View {
     }
 
     private func span(_ b: StudyBlock) -> String {
-        if b.isSingleDay { return b.start.formatted(.dateTime.weekday(.wide).day().month(.wide)) }
-        return "\(b.start.formatted(.dateTime.day().month(.wide))) – \(b.end.formatted(.dateTime.day().month(.wide)))"
+        if b.isSingleDay { return b.start.formatted(.home.weekday(.wide).day().month(.wide)) }
+        return "\(b.start.formatted(.home.day().month(.wide))) – \(b.end.formatted(.home.day().month(.wide)))"
     }
 }
 

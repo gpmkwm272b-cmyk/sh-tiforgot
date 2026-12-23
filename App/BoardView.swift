@@ -93,7 +93,7 @@ struct BoardView: View {
                             .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                             .textCase(.uppercase)
                         BrandLogo().frame(maxWidth: 300, alignment: .leading)
-                        Text("by Artun of House KIRKER, First of His Name, Protector of the Epidermis, Master of Drug Mechanisms, Lord of Cytokines, Collector of Hobbies, King of Unfinished Projects, and the Forgetter of Everything")
+                        Text("by Artun of House KIRKER, First of His Name, Protector of the Epidermis, Master of Pharmacology, Lord of Cytokines, Collector of Hobbies, King of Unfinished Projects, and the Forgetter of Everything")
                             .font(.custom("Bradley Hand", size: 14, relativeTo: .footnote))
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             .padding(.top, 2)
@@ -240,7 +240,7 @@ struct BoardView: View {
             .sheet(item: $newAnnual) { AnnualEditor(day: $0) }
             .sheet(item: $edit) { item in
                 if item.meeting == true {
-                    MeetingForm(item: item, confirmed: invitation.map { $0.dates.count == 1 } ?? true, invitation: invitation, photo: pendingPhoto, finish: { edit = nil; pendingPhoto = nil; board.load() }, cancel: { edit = nil; pendingPhoto = nil })
+                    MeetingForm(item: item, confirmed: invitation.map { $0.dates.count == 1 } ?? true, invitation: invitation, photo: pendingPhoto, finish: { edit = nil; pendingPhoto = nil; board.load(); board.askForAlerts() }, cancel: { edit = nil; pendingPhoto = nil })
                 } else { Editor(item: item) }
             }
             .onChange(of: board.openedItem, initial: true) { _, opened in
@@ -295,7 +295,7 @@ struct BoardView: View {
                     HStack(spacing: 6) {
                         if parsed.isAlarm { chip("alarm.fill", "Alarm") }
                         if let date = parsed.date {
-                            chip("clock.fill", date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))
+                            chip("clock.fill", date.formatted(.home.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))
                         }
                         if let rule = parsed.repeats { chip("repeat", rule.title) }
                         if parsed.pinned { chip("pin.fill", "Sabit") }
@@ -335,7 +335,7 @@ struct BoardView: View {
                 else { entry.date = date }
                 do {
                     try await Wake.schedule(entry)
-                    board.message = "⏰ Alarm kuruldu: " + date.formatted(.dateTime.weekday(.wide).hour().minute())
+                    board.message = "⏰ Alarm kuruldu: " + date.formatted(.home.weekday(.wide).hour().minute())
                 } catch { board.message = error.localizedDescription }
             }
             return
@@ -363,7 +363,6 @@ struct BoardView: View {
                 }
             }
         }
-        guard !item.title.isEmpty || parsed.date == nil else { return }
         quickTitle = ""; quickFocused = false
         if let date = parsed.date, !item.title.isEmpty {
             item.start = date
@@ -373,7 +372,8 @@ struct BoardView: View {
             } catch { board.message = error.localizedDescription }
             return
         }
-        item.start = .now.addingTimeInterval(3600)
+        // Only a time was typed: the editor opens with it, waiting for a name.
+        item.start = parsed.date ?? .now.addingTimeInterval(3600)
         invitation = nil
         edit = item
     }
@@ -891,13 +891,13 @@ struct BrandLogo: View {
                 .overlay(alignment: .topTrailing) { sparks.offset(x: 14, y: -10) }
         }
         .padding(.trailing, 16).padding(.top, 8).padding(.bottom, 8)
-        .lineLimit(1).minimumScaleFactor(0.5)
+        .lineLimit(1).fixedSize()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Shoot, I Forgot")
     }
 
     private func outlined(_ text: String, fill: Color = .white) -> some View {
-        let font = Font.system(size: 34, weight: .black, design: .rounded).italic()
+        let font = Font.system(size: 31, weight: .black, design: .rounded).italic()
         return ZStack {
             ForEach(0..<8, id: \.self) { i in
                 let angle = Double(i) / 8 * 2 * .pi

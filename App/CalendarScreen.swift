@@ -34,8 +34,8 @@ struct CalendarScreen: View {
 
     private var rangeTitle: String {
         guard let r = pickedRange else { return "" }
-        if cal.isDate(r.lowerBound, inSameDayAs: r.upperBound) { return r.lowerBound.formatted(.dateTime.day().month(.wide)) }
-        return "\(r.lowerBound.formatted(.dateTime.day().month(.wide))) – \(r.upperBound.formatted(.dateTime.day().month(.wide)))"
+        if cal.isDate(r.lowerBound, inSameDayAs: r.upperBound) { return r.lowerBound.formatted(.home.day().month(.wide)) }
+        return "\(r.lowerBound.formatted(.home.day().month(.wide))) – \(r.upperBound.formatted(.home.day().month(.wide)))"
     }
     private var selected: Date { cal.startOfDay(for: board.calendarDate) }
     private var year: Int { cal.component(.year, from: selected) }
@@ -119,11 +119,11 @@ struct CalendarScreen: View {
                                     .foregroundStyle(item.done ? accent : Color.secondary)
                                 Text(item.title).foregroundStyle(.primary).strikethrough(item.done)
                                 Spacer()
-                                Text(item.allDay == true ? "Gün boyu" : item.eventTime.formatted(date: .omitted, time: .shortened)).foregroundStyle(.secondary)
+                                Text(item.allDay == true ? "Gün boyu" : item.eventTime.formatted(.home.hour(.twoDigits(amPM: .omitted)).minute())).foregroundStyle(.secondary)
                             }
                         }.disabled(item.done)
                     }
-                    if agenda.isEmpty && tasks.isEmpty && phoneEvents.isEmpty {
+                    if agenda.isEmpty && tasks.isEmpty && phoneEvents.isEmpty && !hasStudyOrDeadline {
                         Text("Bu gün için kayıt yok.").foregroundStyle(.secondary)
                     }
                     Menu {
@@ -190,7 +190,7 @@ struct CalendarScreen: View {
             }
             .sheet(item: $edit) { item in
                 if item.meeting == true {
-                    MeetingForm(item: item, confirmed: true, finish: { edit = nil; board.load() }, cancel: { edit = nil })
+                    MeetingForm(item: item, confirmed: true, finish: { edit = nil; board.load(); board.askForAlerts() }, cancel: { edit = nil })
                 } else { Editor(item: item) }
             }
             .alert("Takvim", isPresented: Binding(get: { board.tab == 1 && board.message != nil }, set: { if !$0 { board.message = nil } })) {
@@ -203,6 +203,10 @@ struct CalendarScreen: View {
     private func color(_ d: CalendarDay) -> Color { d.annualID != nil ? .purple : (isHoliday(d) ? .red : .orange) }
 
 
+    private var hasStudyOrDeadline: Bool {
+        !board.studyPlan.blocks(on: selected).isEmpty
+            || board.deadlines.contains { $0.finished == nil && cal.isDate($0.due, inSameDayAs: selected) }
+    }
     private var chosenTime: Date {
         cal.isDate(selected, inSameDayAs: .now) ? .now : cal.date(bySettingHour: 9, minute: 0, second: 0, of: selected)!
     }
@@ -437,7 +441,7 @@ struct AnnualEditor: View {
                             if board.changeCalendar({ prefs in
                                 prefs.annual.removeAll { $0.id == day.id }
                                 prefs.annual.append(day)
-                            }) { dismiss() } else { error = board.message }
+                            }) { board.askForAlerts(); dismiss() } else { error = board.message }
                         }.disabled(day.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }

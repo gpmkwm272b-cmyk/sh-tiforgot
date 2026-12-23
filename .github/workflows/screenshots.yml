@@ -47,11 +47,14 @@ jobs:
       - name: Ekran görüntülerini çek
         run: |
           mkdir -p shots
+          # The very first launch on a fresh simulator is slow and used to give a blank picture.
+          xcrun simctl launch "$UDID" "$BUNDLE" -screenshots -AppleLanguages "(tr)" -AppleLocale tr_TR
+          sleep 25
           n=1
           for scene in home today calendar study routine wake tour; do
             xcrun simctl terminate "$UDID" "$BUNDLE" || true
             xcrun simctl launch "$UDID" "$BUNDLE" -screenshots -scene "$scene" -AppleLanguages "(tr)" -AppleLocale tr_TR
-            sleep 6
+            sleep 10
             xcrun simctl io "$UDID" screenshot "shots/$(printf %02d $n)-$scene.png"
             n=$((n+1))
           done
